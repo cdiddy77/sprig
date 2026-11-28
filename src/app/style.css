@@ -871,10 +871,28 @@ input[type='range'] {
     flex: 1 1 auto;
   }
 
+  /*
+   * With a lesson open, the picture, the lesson, and the code each get
+   * approximately one third of the room.
+   */
+  body.lesson-open #app {
+    grid-template-rows: auto minmax(140px, 31dvh) auto minmax(0, 1fr);
+  }
+
+  /* The small picture. The timeline has no room there. */
+  body.small-picture #app {
+    grid-template-rows: auto 104px auto minmax(0, 1fr);
+  }
+
+  body.small-picture #hud,
+  body.small-picture #fit {
+    display: none;
+  }
+
   #tabs {
     grid-area: tabs;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, 1fr) 48px;
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
     background: var(--panel);
@@ -887,6 +905,13 @@ input[type='range'] {
     background: none;
     border: 0;
     border-bottom: 2px solid transparent;
+  }
+
+  #tabs #picture-size {
+    font-size: 20px;
+    line-height: 1;
+    color: var(--text);
+    border-left: 1px solid var(--line);
   }
 
   body[data-tab='controls'] #tabs [data-tab='controls'],
@@ -903,8 +928,10 @@ input[type='range'] {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  #lesson {
-    max-height: 80%;
+  /* The lesson gets a maximum of one half of the panel, less one half of the hint line. The code gets the remainder. */
+  #lesson,
+  #lesson.collapsed {
+    max-height: calc(50% - 18px);
   }
 
   .lesson-body {

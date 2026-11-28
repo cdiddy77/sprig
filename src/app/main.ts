@@ -587,11 +587,19 @@ async function main(): Promise<void> {
 
   // ---- tabs (phone layout) ----
 
-  for (const button of $('tabs').querySelectorAll('button')) {
+  for (const button of $('tabs').querySelectorAll<HTMLButtonElement>('button[data-tab]')) {
     button.onclick = () => {
       document.body.dataset.tab = button.dataset.tab
       requestSheet()
     }
+  }
+  // The picture has two sizes on a phone. The small size leaves more room for the lesson and the code.
+  const pictureSize = $('picture-size')
+  pictureSize.onclick = () => {
+    const small = document.body.classList.toggle('small-picture')
+    pictureSize.textContent = small ? '▾' : '▴'
+    pictureSize.setAttribute('aria-pressed', String(small))
+    pictureSize.setAttribute('aria-label', small ? 'Make the picture large' : 'Make the picture small')
   }
   window.addEventListener('resize', scheduleSheet)
   $('fit').onclick = () => viewport.reset()
