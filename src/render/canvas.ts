@@ -23,6 +23,36 @@ export function fitView(b: Bounds, width: number, height: number, margin = 0.07)
   }
 }
 
+/** The largest zoom of the camera for a small plant, as a multiple of the view of the full plant. */
+const MAX_GROWTH_ZOOM = 5
+
+/**
+ * The area that the picture shows while a plant grows. A plant that is still small
+ * would be hard to see in the view of the full plant, so the camera starts closer
+ * and moves out. The plant always gets larger in the picture, and at the end the
+ * area is the bounds of the full plant.
+ */
+export function growthBounds(current: Bounds, full: Bounds): Bounds {
+  const fw = Math.max(full.maxX - full.minX, 1e-6)
+  const fh = Math.max(full.maxY - full.minY, 1e-6)
+  // `p` is the size of the plant now, as a part of its full size.
+  const p = Math.min(1, Math.max((current.maxX - current.minX) / fw, (current.maxY - current.minY) / fh))
+  // With this curve, the size in the picture (`p * zoom`) never gets smaller when `p` grows.
+  const zoom = 1 + (MAX_GROWTH_ZOOM - 1) * (1 - p) ** 3
+  // On each axis, the plant keeps its relative place: a plant that stands on the
+  // bottom edge of the full bounds also stands on the bottom edge of this area.
+  const place = (cMin: number, cMax: number, fMin: number, fMax: number): [number, number] => {
+    const size = (fMax - fMin) / zoom
+    const room = fMax - fMin - (cMax - cMin)
+    const share = room > 1e-9 ? Math.min(1, Math.max(0, (cMin - fMin) / room)) : 0.5
+    const min = cMin - Math.max(0, size - (cMax - cMin)) * share
+    return [min, min + size]
+  }
+  const [minX, maxX] = place(current.minX, current.maxX, full.minX, full.maxX)
+  const [minY, maxY] = place(current.minY, current.maxY, full.minY, full.maxY)
+  return { minX, maxX, minY, maxY }
+}
+
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 class CanvasPainter implements Painter {

@@ -51,7 +51,16 @@ function turnAround(v: V3, k: V3, angle: number): void {
   for (let i = 0; i < 3; i++) v[i] = v[i] * c + kv[i] * s + k[i] * d
 }
 
-export function interpret(mods: Mod[], r: Resolved): Scene {
+/**
+ * The growth of the newest modules. `step` is the derivation step that made them.
+ * `s` goes from 0 to 1 during that step: 0 is the start of the growth, and 1 is full size.
+ */
+export interface Growth {
+  step: number
+  s: number
+}
+
+export function interpret(mods: Mod[], r: Resolved, growth?: Growth): Scene {
   const env = makeEnv(r)
   const prims: Prim[] = []
   const order: OrderItem[] = []
@@ -79,6 +88,13 @@ export function interpret(mods: Mod[], r: Resolved): Scene {
     if (v === undefined) return def
     if (typeof v !== 'number') throw new SprigError(`\`${m.name}\` needs a number.`, { from: m.at, to: m.at + 1 })
     return v
+  }
+  /** The value of a module that grows: from its start value (0 for a new part) to its full value. */
+  const grown = (m: Mod, def: number, g: number): number => {
+    const v = num(m, def)
+    if (g >= 1) return v
+    const start = m.from ? m.from[0] : 0
+    return start + (v - start) * g
   }
 
   const addPoly = (pts3: V3[], poly: Omit<Poly, 'k' | 'pts'>, normal: V3) => {
@@ -108,16 +124,21 @@ export function interpret(mods: Mod[], r: Resolved): Scene {
 
   for (let i = 0; i < mods.length; i++) {
     const m = mods[i]
+    // `g` is 1 for a part at full size, and less than 1 for a part that grows now.
+    const g = growth !== undefined && m.birth === growth.step ? growth.s : 1
     switch (m.name) {
       case 'F':
       case 'f': {
-        const len = num(m, 1)
+        const full = num(m, 1)
+        const len = grown(m, 1, g)
         const a = s.p
         const b: V3 = [a[0] + s.h[0] * len, a[1] + s.h[1] * len, a[2] + s.h[2] * len]
         if (m.name === 'F') {
+          // A segment that grows is also thinner.
+          const thin = g < 1 ? Math.sqrt(Math.max(0, full !== 0 ? len / full : g)) : 1
           const w1 = s.width
           const w0 = s.lastWidth >= 0 ? s.lastWidth : w1
-          const seg: Seg = { k: 0, x0: a[0], y0: a[1], x1: b[0], y1: b[1], w0, w1, color: rgba(s.color), caps: 2, birth: m.birth }
+          const seg: Seg = { k: 0, x0: a[0], y0: a[1], x1: b[0], y1: b[1], w0: w0 * thin, w1: w1 * thin, color: rgba(s.color), caps: 2, birth: m.birth }
           if (s.lastSeg >= 0) (prims[s.lastSeg] as Seg).caps &= ~2
           else seg.caps |= 1
           s.lastSeg = prims.length
@@ -145,22 +166,22 @@ export function interpret(mods: Mod[], r: Resolved): Scene {
         break
       }
       case '+':
-        rot(s.h, s.l, num(m, r.angle) * D2R)
+        rot(s.h, s.l, grown(m, r.angle, g) * D2R)
         break
       case '-':
-        rot(s.h, s.l, -num(m, r.angle) * D2R)
+        rot(s.h, s.l, -grown(m, r.angle, g) * D2R)
         break
       case '&':
-        rot(s.h, s.u, num(m, r.angle) * D2R)
+        rot(s.h, s.u, grown(m, r.angle, g) * D2R)
         break
       case '^':
-        rot(s.h, s.u, -num(m, r.angle) * D2R)
+        rot(s.h, s.u, -grown(m, r.angle, g) * D2R)
         break
       case '\\':
-        rot(s.l, s.u, num(m, r.angle) * D2R)
+        rot(s.l, s.u, grown(m, r.angle, g) * D2R)
         break
       case '/':
-        rot(s.l, s.u, -num(m, r.angle) * D2R)
+        rot(s.l, s.u, -grown(m, r.angle, g) * D2R)
         break
       case '|':
         rot(s.h, s.l, Math.PI)
@@ -186,7 +207,7 @@ export function interpret(mods: Mod[], r: Resolved): Scene {
         break
       }
       case '!':
-        s.width = m.args.length ? Math.max(0, num(m, 0)) : s.width * 0.75
+        s.width = m.args.length ? Math.max(0, m.from ? grown(m, 0, g) : num(m, 0)) : s.width * 0.75
         break
       case 'C':
         // `C(color)` sets the color. A module `C` with other values is a plain module.
@@ -219,7 +240,7 @@ export function interpret(mods: Mod[], r: Resolved): Scene {
       default:
         if (m.name[0] === '@') {
           const decl = r.program.shapes.get(m.name.slice(1))
-          if (decl) placeShape(decl, m, s, env, rgba, addPoly)
+          if (decl) placeShape(decl, m, s, env, rgba, addPoly, g)
         }
     }
   }
@@ -278,6 +299,7 @@ function placeShape(
   env: Env,
   rgba: (c: Color) => RGBA,
   addPoly: (pts: V3[], poly: Omit<Poly, 'k' | 'pts'>, normal: V3) => void,
+  g: number,
 ): void {
   const def = OUTLINES[decl.outline.name]
   if (!def) {
@@ -286,6 +308,12 @@ function placeShape(
   // The local names: the shape parameters, then the shape coordinates.
   const nf = decl.formals.length
   const values: Value[] = [...m.args, 0, 0]
+  // A shape that replaces a shape of the same kind changes its values. A new shape grows from size 0.
+  let scale = g
+  if (g < 1 && m.from) {
+    for (let k = 0; k < nf; k++) values[k] = m.from[k] + ((m.args[k] as number) - m.from[k]) * g
+    scale = 1
+  }
   env.names = [...decl.formals, 'u', 'v']
   env.values = values
   env.moduleId = m.id
@@ -300,8 +328,8 @@ function placeShape(
     if (k < 0) throw new SprigError(`\`${decl.outline.name}\` has no value with the name \`${na.name}\`. It has: ${def.params.join(', ')}.`, na.e.span)
     a[k] = evalNumber(na.e, env, 'An outline value')
   }
-  const length = a[0]
-  const width = a[1]
+  const length = a[0] * scale
+  const width = a[1] * scale
   if (!(length > 0) || !(width > 0)) return
 
   const at = (u: number, side: number): V3 => {

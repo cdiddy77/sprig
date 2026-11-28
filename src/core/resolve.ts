@@ -34,6 +34,8 @@ export interface Resolved {
 export interface ResolveOptions {
   overrides?: Record<string, ParamValue>
   seed?: number
+  /** The value of the built-in name `time`, in seconds. */
+  time?: number
 }
 
 const LOOK_NAMES = ['shading', 'outline']
@@ -44,7 +46,7 @@ export function makeEnv(r: Pick<Resolved, 'globals' | 'palettes' | 'seed'>): Env
 }
 
 export function resolve(program: Program, opts: ResolveOptions = {}): Resolved {
-  const globals = new Map<string, Value>()
+  const globals = new Map<string, Value>([['time', opts.time ?? 0]])
   const palettes = new Map<string, Palette>()
   const seed = opts.seed ?? program.seed?.value ?? 1
   const env = makeEnv({ globals, palettes, seed })
@@ -142,9 +144,11 @@ function makePalette(stops: { color: Expr; at: Expr | null }[], env: Env): Palet
  * that is not known, and a shape that is not defined. These checks give an error
  * while the user types, and not only when a rule runs.
  */
-export function check(program: Program): SprigError[] {
+export function check(program: Program): { errors: SprigError[]; usesTime: boolean } {
   const errors: SprigError[] = []
-  const globals = new Set<string>(Object.keys(CONSTANTS))
+  /** True if the program reads `time`. Then the picture changes with the time. */
+  let usesTime = false
+  const globals = new Set<string>([...Object.keys(CONSTANTS), 'time'])
   const palettes = new Set<string>()
   for (const d of program.decls) (d.kind === 'palette' ? palettes : globals).add(d.name)
 
@@ -152,6 +156,7 @@ export function check(program: Program): SprigError[] {
     if (!e) return
     switch (e.t) {
       case 'var':
+        if (e.name === 'time' && !scope.includes('time')) usesTime = true
         if (!scope.includes(e.name) && !globals.has(e.name)) {
           const hint = palettes.has(e.name) ? ` \`${e.name}\` is a palette. Give it a position, for example \`${e.name}(0.5)\`.` : ''
           errors.push(new SprigError(`The name \`${e.name}\` is not defined.${hint}`, e.span))
@@ -209,5 +214,5 @@ export function check(program: Program): SprigError[] {
     expr(s.stroke, scope)
     expr(s.strokeWidth, scope)
   }
-  return errors
+  return { errors, usesTime }
 }

@@ -15,6 +15,7 @@ param zigzag = 9 in 0..25 "Zigzag"
 param wild = 6 in 0..20 "Irregularity"
 param droop = 0.04 in 0..0.3 "Droop"
 param leaves = 9 in 0..16 step 1 "Leaves"
+param sway = 2 in 0..8 "Sway"
 param turn = 0 in 0..360 "Turn the plant"
 
 // A color parameter makes a color control. Each palette comes from one color.
@@ -37,10 +38,11 @@ axiom: /(turn) Rosette(leaves) f(0.3) +(14) !(0.21) C(stem(0.3)) F(1) Main(0)
 Rosette(k) : k > 0 -> [ /(k * 137.5) &(46 ~ 12) /(0 ~ 55) @Leaf(3.2 ~ 0.8) ] Rosette(k - 1)
 
 // The main axis. Each step adds one side spike, and the axis bends away from it.
+// `time` is the time of the animation in seconds. Push the play button to see the sway.
 Main(i) : i < spikes ->
   F(0.5 ~ 0.05) /(137.5 ~ wild)
-  [ &(lean ~ wild) Side(1 - i / spikes) ]
-  ^(zigzag ~ 2) !(0.2 - 0.12 * i / spikes)
+  [ &((lean ~ wild) + 1.5 * sway * sin(time * 95 + i * 70)) Side(1 - i / spikes) ]
+  ^((zigzag ~ 2) + sway * sin(time * 70 + i * 40)) !(0.2 - 0.12 * i / spikes)
   Main(i + 1)
 Main(i) : i >= spikes -> F(0.2) !(0.06) Spike(scales, 0, 0.85)
 

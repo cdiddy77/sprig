@@ -29,6 +29,8 @@
             <button data-act="png2">Export PNG (2×)</button>
             <button data-act="png4">Export PNG (4×)</button>
             <button data-act="svg">Export SVG</button>
+            <button data-act="video">Export video</button>
+            <button data-act="frames">Export PNG frames (zip)</button>
             <hr />
             <button data-act="open">Open a file…</button>
             <button data-act="save">Save as a file</button>
@@ -47,10 +49,22 @@
         <canvas id="canvas"></canvas>
         <div id="error" role="status" hidden></div>
         <button id="fit" class="chip" title="Show the full plant" hidden>Fit</button>
+        <div id="progress" role="status" hidden>
+          <span id="progress-text"></span>
+          <button id="progress-stop" class="chip">Stop</button>
+        </div>
         <div id="hud">
-          <button id="play" class="chip" title="Show the growth step by step" aria-label="Play the growth">▶</button>
-          <input id="steps" type="range" min="0" max="1" step="1" value="1" aria-label="Derivation step" />
+          <button id="play" class="chip" title="Play the growth and the motion" aria-label="Play">▶</button>
+          <input id="steps" type="range" min="0" max="1" step="any" value="1" aria-label="Growth" />
           <span id="steplabel"></span>
+          <button id="loop" class="chip" title="At the end, play again from the start" aria-label="Loop" aria-pressed="false">↻</button>
+          <select id="speed" class="chip" title="Speed" aria-label="Speed">
+            <option value="0.25">¼×</option>
+            <option value="0.5">½×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
           <span id="status"></span>
         </div>
       </section>

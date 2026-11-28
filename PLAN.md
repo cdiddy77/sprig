@@ -220,10 +220,11 @@ With all settings at 0 and `outline` at 1, the picture is flat and graphic. This
 
 #### Time
 
-Two built-in values are available in expressions (from M2):
+One built-in value is available in expressions (from M2):
 
 - `time`: the time of the frame, in seconds.
-- `age`: the time since the birth of the module, in derivation steps. It can be a fraction.
+
+The plan also had `age`: the time since the birth of the module, in derivation steps. M2 does not have it. See 5.6.
 
 #### Shapes
 
@@ -373,7 +374,7 @@ tests/
 
 There are three kinds of motion:
 
-1. **Growth.** Derivation steps are discrete, so plain playback of the steps jumps. To make the growth smooth, each module records the step of its birth. The timeline gives a continuous time in steps. A new segment or shape grows from zero to its full size along an ease curve of its `age`. ABOP chapter 6 describes timed L-systems for this purpose. sprig uses this simpler form first.
+1. **Growth.** Derivation steps are discrete, so plain playback of the steps jumps. To make the growth smooth, each module records the step of its birth. The timeline gives a continuous time in steps. A new segment or shape grows from zero to its full size. (The plan was an ease curve of its `age`. M2 uses linear growth with no `age` value. See 5.6.) ABOP chapter 6 describes timed L-systems for this purpose. sprig uses this simpler form first.
 2. **Motion in time.** The value `time` is available in expressions. For example, `&(lean + 3 * sin(time))` makes the spikes sway. The app finds the first stage that uses `time` and runs the pipeline from that stage only.
 3. **Vein growth.** Space colonization already runs in steps. The app keeps the birth step of each vein node. Playback then shows the net as it spreads across the leaf. This comes with the venation milestone.
 
@@ -441,7 +442,7 @@ Contents:
 
 | Milestone | Contents | Photo |
 |---|---|---|
-| M2 Motion | Smooth growth with `age` and ease curves, the `time` value, the timeline with play, loop, and scrub, export to WebM and to a PNG sequence. | 01 Bromeliad, as it grows |
+| M2 Motion (built, see 5.6) | Smooth growth, the `time` value, the timeline with play, loop, speed, and scrub, export to a video and to a PNG sequence. | 01 Bromeliad, as it grows |
 | M3 Leaves | The `leaf` block: named outlines, margin features at vein ends, `midrib`, `pinnate`, `palmate`, `marginal` veins, the fields `u v dvein dmargin`, per-pixel fill on the CPU in the worker, the `halo` look setting. | 02 Alocasia |
 | M4 Venation | `colonize` with open and closed modes, Poisson-disk sources, optional leaf growth, pipe-model widths, the Voronoi preview mode, debug layers, vein growth animation. | 04 Fittonia, then 03 Anthurium |
 | M5 Surface and pattern | Pattern functions for the Calathea ovals, quilted shading from `dvein`, the velvet look, noise and `grain`. Possibly compile `fill` expressions to WebGL shaders. Many-leaf compositions. | 03, 04 |
@@ -499,6 +500,30 @@ The owner wants the tool to be more entertaining, and easier to learn. These ite
 - **Surprise me.** One button sets all parameters to random values in their ranges.
 - **A gallery** of programs from users, when the app has a public address.
 
+### 5.6 Status of M2 Motion (2026-11-28)
+
+M2 is built. It is in the working tree. The public site gets it with the next push to `main`.
+
+What M2 has:
+
+- **Smooth growth.** The growth time is a number of steps, and it can be a fraction. The parts of the newest step grow in proportion to the fraction. Three links keep the change between steps smooth: `F -> F F` shares the old length, a new part starts from nothing, and a turn, a width, or a shape that replaces one of the same kind starts from the old values.
+- **Rules on turtle symbols.** A rule can replace `f`, `@Name`, and `+ - & ^ \ / !`. Thus an angle or a width can change in each step, and the change is smooth.
+- **`time`.** The value is in seconds. A static check finds if a program reads `time`. Only then does the play button run the time after the growth.
+- **The timeline.** Play, pause, loop, a speed from ¼× to 4×, and a slider with continuous values. The growth takes about 6 seconds at 1×.
+- **The growth camera.** A small plant would be hard to see in the view of the full plant. The camera starts closer (5× at most) and moves out. The plant never gets smaller in the picture.
+- **The derivation cache.** The worker keeps the last derivation and continues it. A growth frame then costs one step at most, plus the interpret stage.
+- **Export.** A video (WebM, or MP4 if the browser cannot make WebM) and a ZIP file of PNG frames, at 30 frames for each second. The export has a progress display and a stop button. sprig has its own small ZIP writer with no compression.
+- **Examples.** The bromeliad has a **Sway** control. The wild tree has a **Wind** control.
+
+Differences from the plan:
+
+- **No `age` value.** A program cannot read the age of a module. The growth is automatic, and it is linear in one step. An `age` value in rules would change the derivation in each frame, and then the derivation cache does not help. Ease curves and `age` can come later if the automatic growth is not sufficient.
+- **Video export speed.** The export uses `MediaRecorder` and makes each frame in full. But the recorder runs at the speed of the video, so the export of a 7-second video takes 7 seconds or more. An encoder with WebCodecs can be faster. That change is open.
+- **Large frame files.** The ZIP file is in memory until the download. 186 frames of the bromeliad at 998 × 1440 use 172 MB.
+- **Random values changed.** Only `~`, `rand`, `gauss`, `pick`, and `vary` now use a place number. Thus an edit to a value without randomness does not change the random values of the rule. The pictures of the examples changed a small amount as a result.
+- **Motion in time runs the full pipeline.** The plan said the pipeline starts from the first stage that uses `time`. Now a new `time` value starts a new derivation. This is fast for the examples (the wild tree gets 40 to 80 pictures each second), but a large plant can be slow.
+- **Tests.** The core has 39 tests. They include: the growth at a whole step equals the step picture, the growth links, the `time` check, the ZIP writer, and the camera. Claude tested the timeline and the exports by hand in a browser, at desktop and phone sizes.
+
 ### 5.3 Risks
 
 - **The picture quality depends on render details:** stroke taper, joins, halos, and the overlap order. Plan time to adjust these.
@@ -523,7 +548,7 @@ The owner answered these questions on 2026-11-28.
 | 7 | Output | PNG and SVG in version 1. |
 | 8 | Panel and code | A slider writes to the code at once. The delays are settings (4.3, 4.4). |
 | 9 | Determinism | The same picture in the same browser engine is sufficient. |
-| 10 | Animation | Yes. Growth in steps in version 1. Smooth growth, `time`, and video export in M2 (4.7). |
+| 10 | Animation | Yes. Growth in steps in version 1. Smooth growth, `time`, and video export in M2 (4.7). M2 is built (5.6). |
 | 11 | Name | "sprig". |
 | 12 | Sharing | Public and open source. |
 | 13 | First leaf | Alocasia (M3), then Fittonia (M4). |
