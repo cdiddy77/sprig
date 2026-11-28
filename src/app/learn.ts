@@ -1,8 +1,11 @@
 // The parts of the app that teach the language: the lesson panel, the help
 // line below the editor, and the list of all symbols.
 
+import { run } from '../core/run'
 import { HELP_GROUPS, type Help } from '../learn/help'
 import { LESSONS } from '../learn/lessons'
+import { PARTS, insertPart, type Part } from '../learn/parts'
+import { fitView, renderScene } from '../render/canvas'
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag)
@@ -35,6 +38,16 @@ function blocks(texts: string[]): HTMLElement[] {
 /** The content of a help entry: the code, then the text. */
 export function helpNodes(help: Help): Node[] {
   return [el('code', { className: 'help-head', textContent: help.head }), el('span', {}, ...inline(help.text))]
+}
+
+/** Makes the top line of a dialog, and lets a click on the area around the dialog close it. */
+function sheetHeader(dialog: HTMLDialogElement, title: string): HTMLElement {
+  const close = el('button', { className: 'icon', textContent: '✕', title: 'Close', onclick: () => dialog.close() })
+  close.setAttribute('aria-label', 'Close')
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close()
+  })
+  return el('header', {}, el('h2', { textContent: title }), close)
 }
 
 // ---- the lesson panel ----
@@ -145,17 +158,60 @@ export function showHint(box: HTMLElement, help: Help | null): void {
 
 /** Fills the dialog that lists all symbols, statements, and functions. */
 export function fillReference(dialog: HTMLDialogElement): void {
-  const close = el('button', { className: 'icon', textContent: '✕', title: 'Close', onclick: () => dialog.close() })
-  close.setAttribute('aria-label', 'Close')
   const body = el('div', { className: 'ref-body' })
   for (const group of HELP_GROUPS) {
     const list = el('dl')
     for (const item of group.items) list.append(el('dt', {}, el('code', { textContent: item.head })), el('dd', {}, ...inline(item.text)))
     body.append(el('h3', { textContent: group.title }), list)
   }
-  dialog.replaceChildren(el('header', {}, el('h2', { textContent: 'Symbols and functions' }), close), body)
-  // A click on the area around the dialog closes it.
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.close()
+  dialog.replaceChildren(sheetHeader(dialog, 'Symbols and functions'), body)
+}
+
+// ---- the ready parts ----
+
+const THUMB = 72
+
+/**
+ * Makes the dialog that lists the ready parts. `pick` gets the part that the
+ * user selects. Returns the function that opens the dialog.
+ */
+export function makeParts(dialog: HTMLDialogElement, pick: (part: Part) => void): () => void {
+  const rows = PARTS.map((part) => {
+    const canvas = el('canvas')
+    const button = el(
+      'button',
+      {
+        className: 'part',
+        onclick: () => {
+          dialog.close()
+          pick(part)
+        },
+      },
+      canvas,
+      el('span', {}, el('strong', { textContent: part.title }), el('code', { textContent: part.call }), el('span', { className: 'about' }, ...inline(part.text))),
+    )
+    return { part, canvas, button }
   })
+  const intro = el(
+    'p',
+    { className: 'parts-intro' },
+    ...inline('Select a part. sprig writes its module at the cursor, its parameters with the other parameters, and its rule at the end of the program. The rule is plain code, so you can read it and change it.'),
+  )
+  dialog.replaceChildren(sheetHeader(dialog, 'Ready parts'), intro, el('div', { className: 'parts-list' }, ...rows.map((r) => r.button)))
+
+  let drawn = false
+  /** Draws the small picture of each part. Each picture is a program that has only that part. */
+  const draw = () => {
+    drawn = true
+    const ratio = Math.min(window.devicePixelRatio || 1, 2)
+    for (const { part, canvas } of rows) {
+      const scene = run(insertPart('', 0, part).text).scene
+      canvas.width = canvas.height = Math.round(THUMB * ratio)
+      if (scene) renderScene(canvas.getContext('2d')!, scene, fitView(scene.bounds, THUMB, THUMB, 0.1), THUMB, THUMB, ratio)
+    }
+  }
+  return () => {
+    if (!drawn) draw()
+    dialog.showModal()
+  }
 }

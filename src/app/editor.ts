@@ -8,7 +8,7 @@ import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutt
 import { tags as t } from '@lezer/highlight'
 import { FUNCTION_NAMES } from '../core/eval'
 import type { Diagnostic } from '../core/lang/ast'
-import { KEYWORDS } from '../core/lang/parser'
+import { BLOCK_WORDS, KEYWORDS } from '../core/lang/parser'
 import { describeAt } from '../learn/help'
 import { helpNodes } from './learn'
 
@@ -20,7 +20,7 @@ export type WriteMode = 'history' | 'drag' | 'quiet'
 
 const originNote = Annotation.define<Origin>()
 
-const KEYWORD_SET = new Set([...KEYWORDS, 'in', 'step', 'strength', 'fill', 'stroke', 'width'])
+const KEYWORD_SET = new Set([...KEYWORDS, ...BLOCK_WORDS, 'in', 'step', 'strength', 'fill', 'stroke', 'width'])
 const BUILTIN_SET = new Set([...FUNCTION_NAMES, 'true', 'false', 'pi', 'golden', 'u', 'v'])
 
 const language = StreamLanguage.define<null>({
@@ -87,6 +87,11 @@ export interface Editor {
   /** Replaces the full text, for example when the user opens an example. */
   setDoc(text: string): void
   replace(from: number, to: number, text: string, mode: WriteMode): void
+  /** The position of the cursor. */
+  getCursor(): number
+  /** Selects a range of the text and shows it. */
+  select(from: number, to: number): void
+  focus(): void
   setDiagnostics(diagnostics: Diagnostic[]): void
 }
 
@@ -162,6 +167,11 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
       if (mode !== 'history') annotations.push(Transaction.addToHistory.of(false))
       view.dispatch({ changes: { from, to, insert: text }, annotations })
     },
+    getCursor: () => view.state.selection.main.head,
+    select(from, to) {
+      view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
+    },
+    focus: () => view.focus(),
     setDiagnostics(diagnostics) {
       const len = view.state.doc.length
       view.dispatch(

@@ -37,6 +37,7 @@
             <button data-act="save">Save as a file</button>
             <hr />
             <button data-act="lessons">Lessons</button>
+            <button data-act="parts">Ready parts</button>
             <button data-act="reference">Symbols and functions</button>
             <hr />
             <label>Run delay <input id="set-run" type="number" min="0" max="2000" step="10" inputmode="numeric" /> ms</label>
@@ -52,6 +53,7 @@
         <div id="editor"></div>
         <div id="hintbar">
           <div id="hint" role="status"></div>
+          <button id="part-add" class="btn" title="Put a ready part in the program, for example a stem or a ring of leaves">+ Part</button>
           <button id="hint-all" class="icon" title="Show all symbols and functions" aria-label="Show all symbols and functions">?</button>
         </div>
       </section>
@@ -91,7 +93,8 @@
         <section id="seeds" aria-label="Seed sheet"></section>
       </aside>
     </div>
-    <dialog id="reference" aria-label="Symbols and functions"></dialog>
+    <dialog id="reference" class="pane" aria-label="Symbols and functions"></dialog>
+    <dialog id="parts" class="pane" aria-label="Ready parts"></dialog>
     <div id="toast" role="status" hidden></div>
     <script type="module" src="/src/app/main.ts"></script>
   </body>

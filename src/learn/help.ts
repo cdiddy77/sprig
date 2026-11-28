@@ -44,7 +44,11 @@ const RULES: Table = {
   '->': h('A -> B C', 'A rule. In each growth step, it replaces the module on the left with the modules on the right.'),
   ':': h('A(n) : n > 0 -> …', 'A condition. The rule applies only when the condition is true.'),
   alt: h('| w: …', 'An alternative with the weight `w`. sprig selects one alternative of the rule with the seed. A larger weight is more probable.'),
+  repeat: h('repeat(n) { … }', 'Put the modules between `{` and `}` in the string `n` times. Each time gets different random values. `repeat(n, i) { … }` also gives a counter `i` that goes from 0 to `n - 1`.'),
 }
+
+const BLOCK_END = h('}', 'The end of a `repeat` block.')
+const COUNTER_TEXT = 'The counter of a `repeat` block. It is 0 in the first turn, and it increases by 1 in each turn.'
 
 const STATEMENTS: Table = {
   sprig: h('sprig 0.1', 'The language version of the program.'),
@@ -175,7 +179,7 @@ const STATEMENT_START = /^\s*(sprig|seed|steps|angle|tropism|background|look|par
 const WORD = /[A-Za-z0-9_]/
 
 /** Replaces each comment with spaces, so the positions stay the same. */
-function blankComments(source: string): string {
+export function blankComments(source: string): string {
   return source.replace(/(^|\s)(\/\/[^\n]*)/g, (_m, lead: string, comment: string) => lead + ' '.repeat(comment.length))
 }
 
@@ -212,7 +216,7 @@ function tokenAt(text: string, pos: number): Token | null {
   return at(pos) ?? (pos > 0 && text[pos - 1] !== '\n' ? at(pos - 1) : null)
 }
 
-function depthAt(text: string, from: number, to: number): number {
+export function depthAt(text: string, from: number, to: number): number {
   let depth = 0
   for (let i = from; i < to; i++) {
     if (text[i] === '(') depth++
@@ -222,7 +226,7 @@ function depthAt(text: string, from: number, to: number): number {
 }
 
 /** Finds the first place of `needle` at paren depth 0 in a range of the text. Returns -1 if there is none. */
-function findAtDepth0(text: string, needle: string, from: number, to: number): number {
+export function findAtDepth0(text: string, needle: string, from: number, to: number): number {
   let depth = 0
   for (let i = from; i < to; i++) {
     if (text[i] === '(') depth++
@@ -248,6 +252,35 @@ function namesOf(text: string): Names {
 
 const isCapital = (word: string) => /^[A-Z]/.test(word)
 
+const REPEAT_HEAD = /\brepeat\s*\((?:[^()]|\([^()]*\))*\)\s*$/
+
+/**
+ * Tells if a brace is a part of a `repeat` block. `{` and `}` are also the
+ * turtle symbols for a polygon. `from` is the start of the statement.
+ */
+function isBlockBrace(text: string, from: number, at: number): boolean {
+  const open = (i: number) => REPEAT_HEAD.test(text.slice(from, i))
+  if (text[at] === '{') return open(at)
+  const stack: boolean[] = []
+  let depth = 0
+  for (let i = from; i < at; i++) {
+    const c = text[i]
+    if (c === '(') depth++
+    else if (c === ')') depth--
+    else if (depth === 0 && c === '{') stack.push(open(i))
+    else if (depth === 0 && c === '}') stack.pop()
+  }
+  return stack[stack.length - 1] ?? false
+}
+
+/** Tells if a name is the counter of a `repeat` block that starts before it in the statement. */
+function isCounter(text: string, from: number, tok: Token): boolean {
+  const before = text.slice(from, tok.from)
+  if (/\brepeat\s*\((?:[^()]|\([^()]*\))*,\s*$/.test(before)) return true
+  for (const m of before.matchAll(/\brepeat\s*\((?:[^()]|\([^()]*\))*,\s*([a-z]\w*)\s*\)/g)) if (m[1] === tok.text) return true
+  return false
+}
+
 function describeValue(tok: Token, text: string, formals: { module: string; names: string[] } | null, inShape: boolean): Help | null {
   const word = tok.text
   if (word[0] === '#') return h(word, 'A color as a hex value.')
@@ -268,7 +301,7 @@ function describeValue(tok: Token, text: string, formals: { module: string; name
 }
 
 /** The start of the statement that has the position `pos`: the offset of its first line, and its kind. */
-function statementAt(text: string, pos: number): { from: number; kind: string } {
+export function statementAt(text: string, pos: number): { from: number; kind: string } {
   let lineStart = text.lastIndexOf('\n', pos - 1) + 1
   for (;;) {
     const end = text.indexOf('\n', lineStart)
@@ -317,6 +350,9 @@ export function describeAt(source: string, pos: number): Help | null {
   const inValue = depthAt(text, st.from, tok.from) > 0
 
   if (st.kind === 'rule' || st.kind === 'axiom') {
+    if (tok.text === 'repeat' && !inValue) return RULES.repeat
+    if ((tok.text === '{' || tok.text === '}') && !inValue && isBlockBrace(text, st.from, tok.from)) return tok.text === '{' ? RULES.repeat : BLOCK_END
+    if (inValue && /^[a-z]/.test(tok.text) && isCounter(text, st.from, tok)) return h(tok.text, COUNTER_TEXT)
     if (st.kind === 'axiom') {
       if (tok.text === 'axiom') return STATEMENTS.axiom
       const colon = text.indexOf(':', st.from)
