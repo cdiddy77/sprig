@@ -1,0 +1,12 @@
+sprig 0.1
+// Bracketed plant, ABOP figure 1.24 (d).
+// Move the slider to change the branch angle.
+
+steps 7
+background #1b2a1f, #0d1410
+param spread = 20 in 5..45 "Branch angle"
+angle spread
+
+axiom: C(#a9d68f) X
+X -> F[+X]F[-X]+X
+F -> FF

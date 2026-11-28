@@ -1,0 +1,93 @@
+// Storage in the browser, links that carry a program, and file downloads.
+
+const DRAFT = 'sprig.draft'
+const BACKUP = 'sprig.backup'
+const SETTINGS = 'sprig.settings'
+
+export interface Settings {
+  /** The time from a key press to a new picture, in milliseconds. */
+  runDelay: number
+  /** The time from a slider move to a change in the code, in milliseconds. 0 is "at once". */
+  writeDelay: number
+}
+
+const DEFAULTS: Settings = { runDelay: 120, writeDelay: 0 }
+
+// A browser can refuse storage, for example in a private window. The app must work then too.
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function write(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // No storage: the app continues without it.
+  }
+}
+
+export const loadDraft = () => read(DRAFT)
+export const saveDraft = (text: string) => write(DRAFT, text)
+export const loadBackup = () => read(BACKUP)
+export const saveBackup = (text: string) => write(BACKUP, text)
+
+export function loadSettings(): Settings {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(read(SETTINGS) ?? '{}') }
+  } catch {
+    return { ...DEFAULTS }
+  }
+}
+
+export const saveSettings = (s: Settings) => write(SETTINGS, JSON.stringify(s))
+
+// ---- links ----
+// A link carries the program in the part after `#`. A browser does not send this
+// part to the server. `z` is compressed text and `s` is plain text.
+
+const toBase64Url = (bytes: Uint8Array) => {
+  let s = ''
+  for (const b of bytes) s += String.fromCharCode(b)
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+const fromBase64Url = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+
+async function pipe(bytes: Uint8Array, stream: GenericTransformStream): Promise<Uint8Array> {
+  const out = new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream as TransformStream<Uint8Array, Uint8Array>))
+  return new Uint8Array(await out.arrayBuffer())
+}
+
+export async function encodeLink(source: string): Promise<string> {
+  const bytes = new TextEncoder().encode(source)
+  let hash: string
+  if (typeof CompressionStream === 'function') hash = 'z=' + toBase64Url(await pipe(bytes, new CompressionStream('deflate-raw')))
+  else hash = 's=' + toBase64Url(bytes)
+  return location.origin + location.pathname + '#' + hash
+}
+
+/** Reads the program from the link of the page. Returns null if the link has no program. */
+export async function decodeLink(hash: string): Promise<string | null> {
+  const m = /^#?([zs])=([A-Za-z0-9_-]+)$/.exec(hash)
+  if (!m) return null
+  try {
+    const bytes = fromBase64Url(m[2])
+    const plain = m[1] === 'z' ? await pipe(bytes, new DecompressionStream('deflate-raw')) : bytes
+    return new TextDecoder('utf-8', { fatal: true }).decode(plain)
+  } catch {
+    return null
+  }
+}
+
+export function download(name: string, data: Blob | string, type = 'text/plain'): void {
+  const blob = typeof data === 'string' ? new Blob([data], { type }) : data
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}

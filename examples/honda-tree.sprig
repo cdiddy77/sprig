@@ -1,0 +1,21 @@
+sprig 0.1
+// Tree after Honda, ABOP section 2.1.
+// The first `C` has a color, so it sets the color. The other `C` modules have
+// numbers, so they are plain modules with productions.
+
+steps 10
+background #26323a, #0e1418
+look shading 0.7
+
+param r1 = 0.9 in 0.5..1 "Trunk ratio"
+param r2 = 0.6 in 0.3..1 "Branch ratio"
+param a0 = 45 in 0..90 "Trunk branch angle"
+param a2 = 45 in 0..90 "Side branch angle"
+param d = 137.5 in 0..180 "Divergence angle"
+param wr = 0.707 in 0.5..1 "Width ratio"
+param turn = 0 in 0..360 "Turn the tree"
+
+axiom: /(turn) C(#9c7b5a) A(1, 0.14)
+A(l, w) -> !(w) F(l) [ &(a0) B(l * r2, w * wr) ] /(d) A(l * r1, w * wr)
+B(l, w) -> !(w) F(l) [ -(a2) $ C(l * r2, w * wr) ] C(l * r1, w * wr)
+C(l, w) -> !(w) F(l) [ +(a2) $ B(l * r2, w * wr) ] B(l * r1, w * wr)

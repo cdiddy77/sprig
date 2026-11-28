@@ -1,0 +1,643 @@
+// The parser. It reads the source text directly, without a separate token stream.
+// This is necessary because one character has two meanings. For example, `+` is a
+// turtle symbol in a module string and an operator in an expression.
+
+import { parseHex } from '../color'
+import { hashCombine, hashString } from '../hash'
+import {
+  SprigError,
+  type Alt,
+  type CallExpr,
+  type Diagnostic,
+  type Expr,
+  type ModuleExpr,
+  type Program,
+  type Span,
+} from './ast'
+
+export const KEYWORDS = [
+  'sprig',
+  'seed',
+  'steps',
+  'angle',
+  'tropism',
+  'background',
+  'param',
+  'const',
+  'palette',
+  'look',
+  'axiom',
+  'shape',
+]
+const KEYWORD_SET = new Set(KEYWORDS)
+
+/** The one-character turtle symbols. `F`, `f`, `C` and `@Name` are also turtle commands. */
+export const TURTLE_SYMBOLS = '+-&^\\/|$[]!{.}%'
+
+const NUM = /(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/y
+const IDENT = /[a-z][A-Za-z0-9_]*/y
+const NAME = /[A-Z][a-z0-9_]*/y
+const HEX = /#[0-9a-fA-F]+/y
+const OPS = ['->', '..', '||', '&&', '==', '!=', '<=', '>=', '<', '>', '+', '-', '*', '/', '%', '^', '!', '~', '(', ')', ',', ':', '@', '=', '|']
+const BIN: Record<string, { bp: number; right?: boolean }> = {
+  '||': { bp: 1 },
+  '&&': { bp: 2 },
+  '==': { bp: 3 },
+  '!=': { bp: 3 },
+  '<': { bp: 3 },
+  '<=': { bp: 3 },
+  '>': { bp: 3 },
+  '>=': { bp: 3 },
+  '~': { bp: 4 },
+  '+': { bp: 5 },
+  '-': { bp: 5 },
+  '*': { bp: 6 },
+  '/': { bp: 6 },
+  '%': { bp: 6 },
+  '^': { bp: 8, right: true },
+}
+const UNARY_BP = 7
+
+interface Tok extends Span {
+  type: 'num' | 'color' | 'ident' | 'name' | 'str' | 'op' | 'nl' | 'eof'
+  text: string
+}
+
+export interface ParseResult {
+  program: Program
+  diagnostics: Diagnostic[]
+}
+
+export function parse(src: string): ParseResult {
+  const p = new Parser(src)
+  p.parse()
+  return { program: p.program, diagnostics: p.diags }
+}
+
+class Parser {
+  pos = 0
+  /** The parenthesis depth. Inside parentheses, a new line is plain white space. */
+  depth = 0
+  diags: Diagnostic[] = []
+  program: Program = {
+    version: null,
+    seed: null,
+    steps: null,
+    angle: null,
+    tropism: null,
+    background: [],
+    decls: [],
+    looks: [],
+    axiom: null,
+    productions: [],
+    shapes: new Map(),
+  }
+  private siteKey = 0
+  private siteN = 0
+  private prodCount = new Map<string, number>()
+  private globalNames = new Set<string>()
+
+  constructor(readonly src: string) {}
+
+  parse(): void {
+    for (;;) {
+      this.ws(true)
+      if (this.pos >= this.src.length) break
+      const start = this.pos
+      try {
+        this.depth = 0
+        this.statement()
+        const t = this.tok()
+        if (t.type !== 'nl' && t.type !== 'eof') throw new SprigError(`Unexpected \`${t.text}\`.`, t)
+      } catch (e) {
+        if (!(e instanceof SprigError)) throw e
+        const from = Math.min(e.span.from, this.src.length)
+        this.diags.push({ message: e.message, from, to: Math.max(from, Math.min(e.span.to, this.src.length)), severity: 'error' })
+        this.depth = 0
+        this.recover(Math.max(start, this.pos))
+      }
+    }
+  }
+
+  // ---- white space and lines ----
+
+  /** A comment starts with `//` at the start of a line or after a space. Thus `F//F` has two rolls. */
+  private commentAt(i: number): boolean {
+    return this.src[i] === '/' && this.src[i + 1] === '/' && (i === 0 || /\s/.test(this.src[i - 1]))
+  }
+
+  private lineEnd(i: number): number {
+    const j = this.src.indexOf('\n', i)
+    return j < 0 ? this.src.length : j
+  }
+
+  private ws(newlines = this.depth > 0): void {
+    const s = this.src
+    for (;;) {
+      const c = s[this.pos]
+      if (c === ' ' || c === '\t' || c === '\r' || (newlines && c === '\n')) this.pos++
+      else if (c === '/' && this.commentAt(this.pos)) this.pos = this.lineEnd(this.pos)
+      else break
+    }
+  }
+
+  /** True if a line has `->` outside parentheses. Such a line starts a production. */
+  private lineHasArrow(i: number): boolean {
+    const s = this.src
+    let d = 0
+    for (let k = i; k < s.length; k++) {
+      const c = s[k]
+      if (c === '\n') break
+      if (c === '/' && this.commentAt(k)) break
+      if (c === '(') d++
+      else if (c === ')') d--
+      else if (c === '-' && s[k + 1] === '>' && d <= 0) return true
+    }
+    return false
+  }
+
+  /** `i` is the first character of a line that is not white space. */
+  private isStatementStart(i: number): boolean {
+    IDENT.lastIndex = i
+    const m = IDENT.exec(this.src)
+    if (m && KEYWORD_SET.has(m[0])) return true
+    return this.lineHasArrow(i)
+  }
+
+  private recover(from: number): void {
+    let i = this.lineEnd(from)
+    while (i < this.src.length) {
+      this.pos = i + 1
+      this.ws(false)
+      if (this.pos >= this.src.length) return
+      if (this.src[this.pos] !== '\n' && this.isStatementStart(this.pos)) return
+      i = this.lineEnd(this.pos)
+    }
+    this.pos = this.src.length
+  }
+
+  // ---- tokens for expressions ----
+
+  private tok(): Tok {
+    this.ws()
+    const s = this.src
+    const i = this.pos
+    if (i >= s.length) return { type: 'eof', text: 'end of file', from: i, to: i }
+    const c = s[i]
+    if (c === '\n') return { type: 'nl', text: 'end of line', from: i, to: i + 1 }
+    let m: RegExpExecArray | null
+    NUM.lastIndex = i
+    if ((m = NUM.exec(s))) return { type: 'num', text: m[0], from: i, to: i + m[0].length }
+    if (c === '#') {
+      HEX.lastIndex = i
+      m = HEX.exec(s)
+      if (!m) throw new SprigError('Expected a color, for example `#e2706b`.', { from: i, to: i + 1 })
+      return { type: 'color', text: m[0], from: i, to: i + m[0].length }
+    }
+    IDENT.lastIndex = i
+    if ((m = IDENT.exec(s))) return { type: 'ident', text: m[0], from: i, to: i + m[0].length }
+    NAME.lastIndex = i
+    if ((m = NAME.exec(s))) return { type: 'name', text: m[0], from: i, to: i + m[0].length }
+    if (c === '"') {
+      const j = s.indexOf('"', i + 1)
+      if (j < 0 || j > this.lineEnd(i)) throw new SprigError('This text has no closing `"`.', { from: i, to: this.lineEnd(i) })
+      return { type: 'str', text: s.slice(i + 1, j), from: i, to: j + 1 }
+    }
+    for (const op of OPS) if (s.startsWith(op, i)) return { type: 'op', text: op, from: i, to: i + op.length }
+    throw new SprigError(`Unexpected character \`${c}\`.`, { from: i, to: i + 1 })
+  }
+
+  private eatOp(text: string): boolean {
+    const t = this.tok()
+    if (t.type === 'op' && t.text === text) {
+      this.pos = t.to
+      return true
+    }
+    return false
+  }
+
+  private expectOp(text: string): void {
+    const t = this.tok()
+    if (t.type !== 'op' || t.text !== text) throw new SprigError(`Expected \`${text}\`, but found \`${t.text}\`.`, t)
+    this.pos = t.to
+  }
+
+  private expectIdent(what = 'a name'): Tok {
+    const t = this.tok()
+    if (t.type === 'name') throw new SprigError(`Expected ${what}. It must start with a lowercase letter.`, t)
+    if (t.type !== 'ident') throw new SprigError(`Expected ${what}, but found \`${t.text}\`.`, t)
+    this.pos = t.to
+    return t
+  }
+
+  private readName(what: string): Tok {
+    this.ws(false)
+    NAME.lastIndex = this.pos
+    const m = NAME.exec(this.src)
+    if (!m) throw new SprigError(`Expected ${what}. It must start with a capital letter.`, { from: this.pos, to: this.pos + 1 })
+    const t: Tok = { type: 'name', text: m[0], from: this.pos, to: this.pos + m[0].length }
+    this.pos = t.to
+    return t
+  }
+
+  private setSite(name: string, n = 0): void {
+    this.siteKey = hashCombine(hashString(name), n)
+    this.siteN = 0
+  }
+
+  private newSite(): number {
+    return hashCombine(this.siteKey, this.siteN++)
+  }
+
+  // ---- statements ----
+
+  private statement(): void {
+    const s = this.src
+    const from = this.pos
+    IDENT.lastIndex = from
+    const m = IDENT.exec(s)
+    const word = m ? m[0] : ''
+    if (!KEYWORD_SET.has(word)) {
+      if (/[A-Z]/.test(s[from]) && this.lineHasArrow(from)) return this.production()
+      throw new SprigError('Expected a statement, for example `axiom: F` or `F -> F[+F]F`.', { from, to: this.lineEnd(from) })
+    }
+    this.pos += word.length
+    const prog = this.program
+    this.setSite('stmt:' + word)
+    switch (word) {
+      case 'sprig': {
+        const t = this.tok()
+        if (t.type !== 'num') throw new SprigError('Expected a version number, for example `sprig 0.1`.', t)
+        this.pos = t.to
+        prog.version = t.text
+        return
+      }
+      case 'seed': {
+        const t = this.tok()
+        if (t.type !== 'num' || !/^\d+$/.test(t.text)) throw new SprigError('The seed must be a whole number, for example `seed 7`.', t)
+        this.pos = t.to
+        prog.seed = { value: Number(t.text), span: { from: t.from, to: t.to } }
+        return
+      }
+      case 'steps':
+        prog.steps = this.expr()
+        return
+      case 'angle':
+        prog.angle = this.expr()
+        return
+      case 'background':
+        prog.background = [this.expr()]
+        if (this.eatOp(',')) prog.background.push(this.expr())
+        return
+      case 'tropism': {
+        const dir = this.expr()
+        let strength: Expr | null = null
+        const t = this.tok()
+        if (t.type === 'ident' && t.text === 'strength') {
+          this.pos = t.to
+          strength = this.expr()
+        }
+        prog.tropism = { dir, strength }
+        return
+      }
+      case 'look': {
+        const name = this.expectIdent('a look setting, for example `shading`')
+        prog.looks.push({ name: name.text, value: this.expr(), span: { from, to: this.pos } })
+        return
+      }
+      case 'param':
+      case 'const': {
+        const name = this.declName()
+        this.expectOp('=')
+        this.setSite('decl:' + name)
+        const value = this.expr()
+        if (word === 'const') {
+          prog.decls.push({ kind: 'const', name, value, span: { from, to: this.pos } })
+          return
+        }
+        let min: Expr | null = null
+        let max: Expr | null = null
+        let step: Expr | null = null
+        let label: string | null = null
+        let t = this.tok()
+        if (t.type === 'ident' && t.text === 'in') {
+          this.pos = t.to
+          min = this.expr()
+          this.expectOp('..')
+          max = this.expr()
+          t = this.tok()
+        }
+        if (t.type === 'ident' && t.text === 'step') {
+          this.pos = t.to
+          step = this.expr()
+          t = this.tok()
+        }
+        if (t.type === 'str') {
+          this.pos = t.to
+          label = t.text
+        }
+        prog.decls.push({ kind: 'param', name, value, min, max, step, label, span: { from, to: this.pos } })
+        return
+      }
+      case 'palette': {
+        const name = this.declName()
+        this.expectOp('=')
+        this.setSite('decl:' + name)
+        const stops: { color: Expr; at: Expr | null }[] = []
+        do {
+          this.ws(true)
+          const color = this.expr()
+          const at = this.eatOp('@') ? this.expr() : null
+          stops.push({ color, at })
+        } while (this.eatOp(','))
+        prog.decls.push({ kind: 'palette', name, stops, span: { from, to: this.pos } })
+        return
+      }
+      case 'axiom': {
+        this.eatOp(':')
+        this.setSite('axiom')
+        if (prog.axiom) throw new SprigError('A program can have only one axiom.', { from, to: from + word.length })
+        prog.axiom = this.moduleString()
+        return
+      }
+      case 'shape':
+        return this.shape(from)
+    }
+  }
+
+  private declName(): string {
+    const t = this.expectIdent()
+    if (KEYWORD_SET.has(t.text)) throw new SprigError(`\`${t.text}\` is a keyword. Use a different name.`, t)
+    if (this.globalNames.has(t.text)) throw new SprigError(`The name \`${t.text}\` is already in use.`, t)
+    this.globalNames.add(t.text)
+    return t.text
+  }
+
+  private formals(): string[] {
+    const out: string[] = []
+    if (this.src[this.pos] !== '(') return out
+    this.pos++
+    this.depth++
+    if (!this.eatOp(')')) {
+      do out.push(this.expectIdent('a parameter name').text)
+      while (this.eatOp(','))
+      this.expectOp(')')
+    }
+    this.depth--
+    return out
+  }
+
+  private shape(from: number): void {
+    const name = this.readName('a shape name')
+    if (this.program.shapes.has(name.text)) throw new SprigError(`The shape \`${name.text}\` is already defined.`, name)
+    const formals = this.formals()
+    this.expectOp('=')
+    this.setSite('shape:' + name.text)
+    const outline = this.expr()
+    if (outline.t !== 'call') throw new SprigError('Expected an outline, for example `petal(length: 1, width: 0.4)`.', outline.span)
+    let fill: Expr | null = null
+    let stroke: Expr | null = null
+    let strokeWidth: Expr | null = null
+    for (;;) {
+      const save = this.pos
+      this.ws(true)
+      IDENT.lastIndex = this.pos
+      const w = IDENT.exec(this.src)?.[0]
+      if (w === 'fill') {
+        this.pos += 4
+        fill = this.expr()
+      } else if (w === 'stroke') {
+        this.pos += 6
+        stroke = this.expr()
+        const t = this.tok()
+        if (t.type === 'ident' && t.text === 'width') {
+          this.pos = t.to
+          strokeWidth = this.expr()
+        }
+      } else {
+        this.pos = save
+        break
+      }
+    }
+    this.program.shapes.set(name.text, { name: name.text, formals, outline, fill, stroke, strokeWidth, span: { from, to: this.pos } })
+  }
+
+  private production(): void {
+    const from = this.pos
+    const name = this.readName('a module name').text
+    const formals = this.formals()
+    const n = this.prodCount.get(name) ?? 0
+    this.prodCount.set(name, n + 1)
+    const key = hashCombine(hashString(name), n)
+    this.siteKey = key
+    this.siteN = 0
+    const cond = this.eatOp(':') ? this.expr() : null
+    this.expectOp('->')
+    const headEnd = this.pos
+    const alts: Alt[] = []
+    let weight = this.altHeader()
+    if (weight) {
+      while (weight) {
+        alts.push({ weight, mods: this.moduleString() })
+        weight = this.altHeader()
+      }
+    } else {
+      alts.push({ weight: null, mods: this.moduleString() })
+    }
+    this.program.productions.push({ name, formals, cond, alts, key, span: { from, to: headEnd } })
+  }
+
+  /**
+   * Reads the start of a stochastic alternative: `| weight :`.
+   * A `|` that does not have this form is the turtle symbol "turn around".
+   */
+  private altHeader(): Expr | null {
+    const save = this.pos
+    this.ws(false)
+    if (this.pos >= this.src.length || this.src[this.pos] === '\n') this.ws(true)
+    if (this.src[this.pos] !== '|') {
+      this.pos = save
+      return null
+    }
+    this.pos++
+    const depth = this.depth
+    try {
+      const e = this.expr()
+      if (this.eatOp(':')) return e
+    } catch (err) {
+      if (!(err instanceof SprigError)) throw err
+    }
+    this.depth = depth
+    this.pos = save
+    return null
+  }
+
+  private peekAltHeader(): boolean {
+    const save = this.pos
+    const n = this.siteN
+    const found = this.altHeader() !== null
+    this.pos = save
+    this.siteN = n
+    return found
+  }
+
+  // ---- module strings ----
+
+  private moduleString(): ModuleExpr[] {
+    const out: ModuleExpr[] = []
+    const s = this.src
+    for (;;) {
+      this.ws(false)
+      if (this.pos >= s.length) break
+      const c = s[this.pos]
+      if (c === '\n') {
+        // The string continues on the next line, unless that line starts a new statement.
+        const save = this.pos
+        this.ws(true)
+        if (this.pos >= s.length || this.isStatementStart(this.pos) || (s[this.pos] === '|' && this.peekAltHeader())) {
+          this.pos = save
+          break
+        }
+        continue
+      }
+      if (c === '|' && this.peekAltHeader()) break
+      out.push(this.module())
+    }
+    return out
+  }
+
+  private module(): ModuleExpr {
+    const s = this.src
+    const from = this.pos
+    const c = s[from]
+    let name: string
+    if (c >= 'A' && c <= 'Z') {
+      NAME.lastIndex = from
+      name = NAME.exec(s)![0]
+      this.pos += name.length
+    } else if (c === 'f' && !/[a-eg-z]/.test(s[from + 1] ?? '')) {
+      name = 'f'
+      this.pos++
+    } else if (c === '@') {
+      NAME.lastIndex = from + 1
+      const m = NAME.exec(s)
+      if (!m) throw new SprigError('Expected a shape name after `@`, for example `@Leaf`.', { from, to: from + 1 })
+      name = '@' + m[0]
+      this.pos = from + 1 + m[0].length
+    } else if (TURTLE_SYMBOLS.includes(c)) {
+      name = c
+      this.pos++
+    } else if (/[a-z]/.test(c)) {
+      IDENT.lastIndex = from
+      const w = IDENT.exec(s)![0]
+      throw new SprigError(`\`${w}\` is not a module. A module name starts with a capital letter.`, { from, to: from + w.length })
+    } else {
+      throw new SprigError(`\`${c}\` is not a turtle symbol.`, { from, to: from + 1 })
+    }
+    const args: Expr[] = []
+    if (s[this.pos] === '(') {
+      this.pos++
+      this.depth++
+      if (!this.eatOp(')')) {
+        do args.push(this.expr())
+        while (this.eatOp(','))
+        this.expectOp(')')
+      }
+      this.depth--
+    }
+    return { name, args, span: { from, to: this.pos } }
+  }
+
+  // ---- expressions ----
+
+  private expr(minBp = 0): Expr {
+    let left = this.prefix()
+    for (;;) {
+      const t = this.tok()
+      if (t.type !== 'op') break
+      const info = BIN[t.text]
+      if (!info || info.bp < minBp) break
+      this.pos = t.to
+      const site = t.text === '~' ? this.newSite() : 0
+      const right = this.expr(info.right ? info.bp : info.bp + 1)
+      left = { t: 'bin', op: t.text, l: left, r: right, site, span: { from: left.span.from, to: right.span.to } }
+    }
+    return left
+  }
+
+  private prefix(): Expr {
+    const t = this.tok()
+    const span: Span = { from: t.from, to: t.to }
+    switch (t.type) {
+      case 'num':
+        this.pos = t.to
+        return { t: 'num', v: Number(t.text), span }
+      case 'color': {
+        const c = parseHex(t.text)
+        if (!c) throw new SprigError('A color has 3, 4, 6, or 8 hex digits, for example `#e2706b`.', t)
+        this.pos = t.to
+        return { t: 'color', v: c, span }
+      }
+      case 'str':
+        this.pos = t.to
+        return { t: 'str', v: t.text, span }
+      case 'ident':
+        this.pos = t.to
+        if (t.text === 'true' || t.text === 'false') return { t: 'bool', v: t.text === 'true', span }
+        if (this.src[this.pos] === '(') return this.call(t)
+        return { t: 'var', name: t.text, span }
+      case 'name':
+        throw new SprigError(`A module name (\`${t.text}\`) cannot be in an expression. A variable starts with a lowercase letter.`, t)
+      case 'op':
+        if (t.text === '(') {
+          this.pos = t.to
+          this.depth++
+          const first = this.expr()
+          if (this.eatOp(',')) {
+            const items = [first]
+            do items.push(this.expr())
+            while (this.eatOp(','))
+            this.expectOp(')')
+            this.depth--
+            return { t: 'vec', items, span: { from: t.from, to: this.pos } }
+          }
+          this.expectOp(')')
+          this.depth--
+          return first
+        }
+        if (t.text === '-' || t.text === '!') {
+          this.pos = t.to
+          const e = this.expr(UNARY_BP)
+          return { t: 'un', op: t.text, e, span: { from: t.from, to: e.span.to } }
+        }
+    }
+    if (t.type === 'eof' || t.type === 'nl') throw new SprigError('Expected a value here.', { from: t.from, to: t.from + 1 })
+    throw new SprigError(`Unexpected \`${t.text}\`.`, t)
+  }
+
+  private call(name: Tok): CallExpr {
+    this.pos++
+    this.depth++
+    const site = this.newSite()
+    const args: Expr[] = []
+    const named: { name: string; e: Expr }[] = []
+    if (!this.eatOp(')')) {
+      do {
+        const save = this.pos
+        const a = this.tok()
+        if (a.type === 'ident') {
+          this.pos = a.to
+          if (this.eatOp(':')) {
+            named.push({ name: a.text, e: this.expr() })
+            continue
+          }
+        }
+        this.pos = save
+        args.push(this.expr())
+      } while (this.eatOp(','))
+      this.expectOp(')')
+    }
+    this.depth--
+    return { t: 'call', name: name.text, args, named, site, span: { from: name.from, to: this.pos } }
+  }
+}

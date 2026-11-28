@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#0c1210" />
+    <meta name="description" content="sprig: a small language and live editor for organic, plant-like pictures." />
+    <title>sprig</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c1210'/%3E%3Cpath d='M16 27V12M16 18c-5 0-7-3-7-7 4 0 7 2 7 7zm0-5c0-5 3-7 7-7 0 4-2 7-7 7z' fill='none' stroke='%238fd19e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  </head>
+  <body data-tab="controls">
+    <div id="app">
+      <header id="bar">
+        <div class="brand">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+            <path d="M16 28V12M16 19c-6 0-8-3-8-8 5 0 8 2 8 8zm0-6c0-6 3-8 8-8 0 5-2 8-8 8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>sprig</span>
+        </div>
+        <label class="pick">
+          <span class="sr">Example</span>
+          <select id="examples" title="Open an example"></select>
+        </label>
+        <span class="grow"></span>
+        <button id="share" class="btn" title="Copy a link to this program">Share</button>
+        <details id="menu">
+          <summary class="btn" title="More actions">Menu</summary>
+          <div class="menu-items">
+            <button data-act="png2">Export PNG (2×)</button>
+            <button data-act="png4">Export PNG (4×)</button>
+            <button data-act="svg">Export SVG</button>
+            <hr />
+            <button data-act="open">Open a file…</button>
+            <button data-act="save">Save as a file</button>
+            <hr />
+            <label>Run delay <input id="set-run" type="number" min="0" max="2000" step="10" inputmode="numeric" /> ms</label>
+            <label>Write delay <input id="set-write" type="number" min="0" max="2000" step="10" inputmode="numeric" /> ms</label>
+            <p class="hint">Run delay: the time from a key press to a new picture. Write delay: the time from a slider move to a change in the code.</p>
+          </div>
+        </details>
+        <input id="file" type="file" accept=".sprig,.txt,text/plain" hidden />
+      </header>
+
+      <section id="code" aria-label="Program"></section>
+
+      <section id="stage" aria-label="Picture">
+        <canvas id="canvas"></canvas>
+        <div id="error" role="status" hidden></div>
+        <button id="fit" class="chip" title="Show the full plant" hidden>Fit</button>
+        <div id="hud">
+          <button id="play" class="chip" title="Show the growth step by step" aria-label="Play the growth">▶</button>
+          <input id="steps" type="range" min="0" max="1" step="1" value="1" aria-label="Derivation step" />
+          <span id="steplabel"></span>
+          <span id="status"></span>
+        </div>
+      </section>
+
+      <nav id="tabs" aria-label="Panels">
+        <button data-tab="controls">Controls</button>
+        <button data-tab="seeds">Seeds</button>
+        <button data-tab="code">Code</button>
+      </nav>
+
+      <aside id="side">
+        <section id="controls" aria-label="Parameters"></section>
+        <section id="seeds" aria-label="Seed sheet"></section>
+      </aside>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

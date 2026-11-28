@@ -1,0 +1,384 @@
+// The app. This module connects the editor, the worker, the picture, the
+// parameter panel, and the seed sheet.
+
+import './style.css'
+import { parse } from '../core/lang/parser'
+import type { ParamDecl } from '../core/lang/ast'
+import type { ParamValue } from '../core/resolve'
+import type { RunResult } from '../core/run'
+import type { Bounds } from '../core/scene'
+import { toSvg } from '../render/svg'
+import type { Request, Response } from '../worker/protocol'
+import { createEditor, type Origin } from './editor'
+import { Panel, type Phase } from './panel'
+import { Runner } from './runner'
+import { SeedSheet } from './seeds'
+import { decodeLink, download, encodeLink, loadBackup, loadDraft, loadSettings, saveBackup, saveDraft, saveSettings } from './storage'
+import { Viewport } from './viewport'
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+
+// ---- examples ----
+
+const files = import.meta.glob('../../examples/*.sprig', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const examples = Object.entries(files)
+  .map(([path, source]) => ({
+    id: path.split('/').pop()!.replace('.sprig', ''),
+    source,
+    // The title is the first sentence of the first comment. A period in a number does not end it.
+    title: /^\/\/\s*(.+?)(?:\.\s|\.?$)/m.exec(source)?.[1] ?? path,
+  }))
+  .sort((a, b) => Number(b.id === 'bromeliad') - Number(a.id === 'bromeliad') || a.title.localeCompare(b.title))
+const isExample = (text: string) => examples.some((e) => e.source === text)
+
+async function main(): Promise<void> {
+  const settings = loadSettings()
+  const linked = await decodeLink(location.hash)
+  const draft = loadDraft()
+  if (linked !== null) {
+    // A link replaces the draft. Keep the draft, so the user does not lose work.
+    if (draft && draft !== linked && !isExample(draft)) saveBackup(draft)
+    history.replaceState(null, '', location.pathname + location.search)
+  }
+
+  // ---- state ----
+
+  /** The last run with no error. */
+  let good: RunResult | null = null
+  let seed = 1
+  /** The bounds and the step count of the last full run. The growth playback uses them. */
+  let fullBounds: Bounds | null = null
+  let fullSteps = 0
+  /** The derivation step on the screen, or null for the last step. */
+  let playStep: number | null = null
+  let playing = false
+  let playTimer = 0
+  let runTimer = 0
+  let saveTimer = 0
+  let sheetTimer = 0
+  let writeTimer = 0
+  let toastTimer = 0
+  let sheetKey = ''
+  let sheetStarted = false
+  /** Values from the panel that are not in the code yet. Only in use when the write delay is not 0. */
+  let overrides: Record<string, ParamValue> = {}
+  const pending = new Map<string, string>()
+  /** The parameter that the user drags now, and its text before the drag. */
+  let drag: { name: string; original: string } | null = null
+
+  // ---- parts ----
+
+  const stage = $('stage')
+  const errorBox = $('error')
+  const stepsInput = $<HTMLInputElement>('steps')
+  const playButton = $('play')
+  const menu = $<HTMLDetailsElement>('menu')
+  const select = $<HTMLSelectElement>('examples')
+
+  const editor = createEditor($('code'), linked ?? draft ?? examples[0].source, onDocChange)
+  const viewport = new Viewport($<HTMLCanvasElement>('canvas'), (moved) => ($('fit').hidden = !moved))
+  const panel = new Panel($('controls'), { onParam, onSeed })
+  const sheet = new SeedSheet($('seeds'), onSeed, () => requestSheet())
+  const runner = new Runner(onResult, onStuck)
+  const sheetRunner = new Runner(onSheetResult, () => {})
+
+  // ---- run ----
+
+  function onDocChange(origin: Origin): void {
+    stopPlay(false)
+    playStep = null
+    clearTimeout(saveTimer)
+    saveTimer = window.setTimeout(() => saveDraft(editor.getDoc()), 400)
+    clearTimeout(runTimer)
+    // A change from the keyboard waits a short time. A change from the panel runs at once.
+    if (origin === 'user') runTimer = window.setTimeout(requestRun, settings.runDelay)
+    else requestRun()
+  }
+
+  function requestRun(): void {
+    clearTimeout(runTimer)
+    const req: Request = { kind: 'run', source: editor.getDoc() }
+    if (Object.keys(overrides).length) req.overrides = { ...overrides }
+    if (playStep !== null) req.maxSteps = playStep
+    runner.request(req)
+  }
+
+  function onResult(res: Response, req: Request, ms: number): void {
+    if (res.kind !== 'run' || req.kind !== 'run') return
+    const r = res.result
+    const fresh = req.source === editor.getDoc()
+    if (r.ok && r.scene) {
+      if (req.maxSteps === undefined) {
+        fullBounds = r.scene.bounds
+        fullSteps = r.steps
+      }
+      good = r
+      seed = r.seed
+      viewport.setScene(r.scene, fullBounds ?? r.scene.bounds)
+      panel.sync(r.params, r.seed)
+      if (!sheetStarted) {
+        sheetStarted = true
+        sheet.startFrom(r.seed)
+      }
+      sheet.setCurrent(r.seed)
+      stage.classList.remove('stale')
+      errorBox.hidden = true
+      if (fresh) editor.setDiagnostics([])
+      const step = playStep ?? fullSteps
+      stepsInput.max = String(Math.max(1, fullSteps))
+      stepsInput.value = String(step)
+      $('steplabel').textContent = `step ${step} / ${fullSteps}`
+      $('status').textContent = `${r.stats.modules.toLocaleString('en-US')} modules · ${r.stats.prims.toLocaleString('en-US')} parts · ${ms.toFixed(ms < 10 ? 1 : 0)} ms`
+      if (req.maxSteps === undefined) scheduleSheet()
+    } else if (fresh) {
+      editor.setDiagnostics(r.diagnostics)
+      showError(r.diagnostics[0]?.message ?? 'The program has an error.', r.diagnostics[0]?.from, r.diagnostics.length)
+    }
+  }
+
+  function showError(message: string, from?: number, count = 1): void {
+    // The last good picture stays on the screen, but dimmed.
+    stage.classList.add('stale')
+    const line = from === undefined ? '' : `Line ${editor.getDoc().slice(0, from).split('\n').length}: `
+    errorBox.textContent = line + message + (count > 1 ? ` (and ${count - 1} more)` : '')
+    errorBox.hidden = false
+  }
+
+  function onStuck(): void {
+    showError('The program took too long, and sprig stopped it. Make `steps` smaller.')
+  }
+
+  // ---- parameters: the panel writes to the code ----
+
+  function findParam(name: string): ParamDecl | undefined {
+    return parse(editor.getDoc()).program.decls.find((d): d is ParamDecl => d.kind === 'param' && d.name === name)
+  }
+
+  function onParam(name: string, value: ParamValue, text: string, phase: Phase): void {
+    if (settings.writeDelay > 0 && phase === 'drag') {
+      // Show the picture at once, and write the code after the delay.
+      overrides[name] = value
+      pending.set(name, text)
+      requestRun()
+      clearTimeout(writeTimer)
+      writeTimer = window.setTimeout(flushPending, settings.writeDelay)
+      return
+    }
+    flushPending()
+    writeParam(name, text, phase)
+  }
+
+  function flushPending(): void {
+    clearTimeout(writeTimer)
+    for (const [name, text] of pending) {
+      delete overrides[name]
+      writeParam(name, text, 'drag')
+    }
+    pending.clear()
+  }
+
+  function writeParam(name: string, text: string, phase: Phase): void {
+    const decl = findParam(name)
+    if (!decl) return toast(`The code has no parameter with the name "${name}".`)
+    const span = decl.value.span
+    const now = editor.getDoc().slice(span.from, span.to)
+    if (phase === 'drag') {
+      if (drag?.name !== name) drag = { name, original: now }
+      if (now !== text) editor.replace(span.from, span.to, text, 'drag')
+      return
+    }
+    if (drag?.name === name) {
+      // The changes during the drag are not in the undo history. Put the first value
+      // back, then write the last value. Thus one drag is one undo step.
+      const original = drag.original
+      drag = null
+      if (original === text) {
+        if (now !== text) editor.replace(span.from, span.to, text, 'drag')
+        return
+      }
+      editor.replace(span.from, span.to, original, 'quiet')
+      const again = findParam(name)!.value.span
+      editor.replace(again.from, again.to, text, 'history')
+    } else if (now !== text) {
+      editor.replace(span.from, span.to, text, 'history')
+    }
+  }
+
+  function onSeed(next: number): void {
+    const doc = editor.getDoc()
+    const text = String(Math.max(0, Math.floor(next)))
+    const decl = parse(doc).program.seed
+    if (decl) {
+      if (doc.slice(decl.span.from, decl.span.to) !== text) editor.replace(decl.span.from, decl.span.to, text, 'history')
+    } else {
+      // The program has no `seed` line. Add one, after the version line if there is one.
+      const at = /^\s*sprig[^\n]*\n/.exec(doc)?.[0].length ?? 0
+      editor.replace(at, at, `seed ${text}\n`, 'history')
+    }
+  }
+
+  // ---- growth: the steps slider and the play button ----
+
+  function startPlay(): void {
+    if (!good || fullSteps < 1) return
+    playing = true
+    playButton.textContent = '❚❚'
+    playButton.setAttribute('aria-label', 'Stop the growth')
+    playStep = 0
+    requestRun()
+    playTimer = window.setInterval(
+      () => {
+        if (playStep === null || playStep >= fullSteps) return stopPlay(true)
+        playStep++
+        requestRun()
+      },
+      Math.max(50, Math.min(400, 3200 / fullSteps)),
+    )
+  }
+
+  function stopPlay(finish: boolean): void {
+    if (!playing) return
+    playing = false
+    clearInterval(playTimer)
+    playButton.textContent = '▶'
+    playButton.setAttribute('aria-label', 'Play the growth')
+    if (finish) {
+      playStep = null
+      requestRun()
+    }
+  }
+
+  playButton.onclick = () => (playing ? stopPlay(true) : startPlay())
+  stepsInput.oninput = () => {
+    stopPlay(false)
+    const k = Number(stepsInput.value)
+    playStep = k >= fullSteps ? null : k
+    requestRun()
+  }
+
+  // ---- seed sheet ----
+
+  function requestSheet(): void {
+    if (!good || !sheet.visible) return
+    const source = editor.getDoc()
+    const seeds = sheet.seeds
+    const key = JSON.stringify([source, overrides, seeds])
+    if (key === sheetKey) return
+    sheetKey = key
+    sheetRunner.request({ kind: 'sheet', source, overrides: { ...overrides }, seeds })
+  }
+
+  function scheduleSheet(): void {
+    clearTimeout(sheetTimer)
+    sheetTimer = window.setTimeout(requestSheet, 300)
+  }
+
+  function onSheetResult(res: Response): void {
+    if (res.kind === 'sheet') sheet.show(res.seeds, res.scenes)
+  }
+
+  // ---- documents ----
+
+  function loadDoc(text: string): void {
+    const current = editor.getDoc()
+    if (current === text) return
+    if (!isExample(current)) {
+      saveBackup(current)
+      fillExamples()
+    }
+    overrides = {}
+    pending.clear()
+    drag = null
+    fullBounds = null
+    sheetStarted = false
+    viewport.reset()
+    editor.setDoc(text)
+  }
+
+  function fillExamples(): void {
+    select.replaceChildren(new Option('Examples…', '', true, true), ...examples.map((e) => new Option(e.title, e.id)))
+    if (loadBackup()) select.append(new Option('My last draft', '#backup'))
+  }
+
+  select.onchange = () => {
+    const text = select.value === '#backup' ? loadBackup() : examples.find((e) => e.id === select.value)?.source
+    if (text) loadDoc(text)
+  }
+
+  $<HTMLInputElement>('file').onchange = async (e) => {
+    const input = e.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (file) loadDoc(await file.text())
+    input.value = ''
+  }
+
+  // ---- menu, share, export ----
+
+  function toast(message: string): void {
+    const box = $('toast')
+    box.textContent = message
+    box.hidden = false
+    clearTimeout(toastTimer)
+    toastTimer = window.setTimeout(() => (box.hidden = true), 2600)
+  }
+
+  $('share').onclick = async () => {
+    const url = await encodeLink(editor.getDoc())
+    try {
+      await navigator.clipboard.writeText(url)
+      toast('The link is on the clipboard.')
+    } catch {
+      history.replaceState(null, '', url)
+      toast('The link is in the address bar.')
+    }
+  }
+
+  menu.addEventListener('click', async (e) => {
+    const act = (e.target as HTMLElement).closest('button')?.dataset.act
+    if (!act) return
+    menu.open = false
+    const name = `sprig-seed${seed}`
+    if (act === 'png2' || act === 'png4') {
+      const blob = await viewport.toPng(act === 'png2' ? 2 : 4)
+      if (blob) download(name + '.png', blob)
+    } else if (act === 'svg' && good?.scene) {
+      const { width, height } = viewport.size
+      download(name + '.svg', toSvg(good.scene, { width: Math.round(width), height: Math.round(height) }), 'image/svg+xml')
+    } else if (act === 'open') {
+      $('file').click()
+    } else if (act === 'save') {
+      download('plant.sprig', editor.getDoc())
+    }
+  })
+  document.addEventListener('pointerdown', (e) => {
+    if (menu.open && !menu.contains(e.target as Node)) menu.open = false
+  })
+
+  const bindSetting = (id: string, key: 'runDelay' | 'writeDelay') => {
+    const input = $<HTMLInputElement>(id)
+    input.value = String(settings[key])
+    input.onchange = () => {
+      settings[key] = Math.max(0, Math.min(2000, Math.round(Number(input.value) || 0)))
+      input.value = String(settings[key])
+      saveSettings(settings)
+    }
+  }
+  bindSetting('set-run', 'runDelay')
+  bindSetting('set-write', 'writeDelay')
+
+  // ---- tabs (phone layout) ----
+
+  for (const button of $('tabs').querySelectorAll('button')) {
+    button.onclick = () => {
+      document.body.dataset.tab = button.dataset.tab
+      requestSheet()
+    }
+  }
+  window.addEventListener('resize', scheduleSheet)
+  $('fit').onclick = () => viewport.reset()
+
+  fillExamples()
+  requestRun()
+}
+
+main()

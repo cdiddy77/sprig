@@ -1,0 +1,14 @@
+sprig 0.1
+// Stochastic plant, ABOP section 1.7.
+// Each `F` takes one of three successors. Change the seed to get a different plant.
+
+seed 3
+steps 5
+angle 25.7
+background #1b2a1f, #0d1410
+
+axiom: C(#b6d7a0) F
+F ->
+  | 1: F[+F]F[-F]F
+  | 1: F[+F]F
+  | 1: F[-F]F
