@@ -545,6 +545,8 @@ Differences from the plan in 5.5:
 - **Help on hover** is available, but the help at the cursor is the primary form, because a phone has no pointer.
 - **The task checks are simple.** Most checks use a pattern on the code. A correct program in an unusual form can fail a check. Then the user can continue to the next lesson.
 
+**Phone layout (changed after a test by the owner on a phone).** With a lesson open, the picture, the lesson, and the code each get approximately one third of the screen. Before the change, the code had less than one line. A button at the end of the tabs makes the picture small. The arrow in the lesson panel shows only the task.
+
 Tests: 56 new tests. Each lesson has tests: the start program runs and does not pass the check, and the answer runs and passes. The help has tests for turtle symbols, operators, rules, alternatives, statements, and shapes. A test compares the help with the function list of the language. Claude tested the lesson panel by hand in a browser at desktop and phone sizes.
 
 ### 5.8 Status of R2 High-level concepts (2026-11-28)

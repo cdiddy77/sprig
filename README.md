@@ -37,7 +37,7 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Share.** This button copies a link. The link has the full program in it.
 - **Menu.** Export a PNG file, an SVG file, a video, or a ZIP file of PNG frames. Open or save a program file. Set the delays.
 
-On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code.
+On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code. The arrow button at the end of the tabs makes the picture small, so the code gets more room. Push it again to make the picture large.
 
 ## Motion
 
@@ -77,6 +77,7 @@ A frame depends only on the program, the parameters, the seed, the growth time, 
 - **Show the answer** puts a program that does the task in the editor.
 - The app remembers the lessons that you completed, and the lesson that is open.
 - Before the first lesson, the app saves your program. Find it in the **Examples** menu as *My last draft*.
+- On a phone, the picture, the lesson, and the code each get approximately one third of the screen. The arrow at the left of the lesson name shows only the task, so the code gets more room.
 
 **Help for a symbol.** Put the cursor on a symbol in the code. The line below the editor shows its meaning. On a computer, you can also hold the pointer on a symbol. The help knows the place of a symbol: `+` is a turn in a rule, and it is an addition in a value.
 

@@ -118,6 +118,7 @@ export class LessonPanel {
 
   hide(): void {
     this.root.hidden = true
+    document.body.classList.remove('lesson-open')
   }
 
   /** Shows a lesson. `done` has the ids of the lessons whose task is done. */
@@ -125,6 +126,8 @@ export class LessonPanel {
     this.index = index
     const lesson = LESSONS[index]
     this.root.hidden = false
+    // On a phone, the picture is smaller while a lesson is open. See the style sheet.
+    document.body.classList.add('lesson-open')
     this.setCollapsed(false)
     this.text.replaceChildren(...blocks(lesson.text))
     this.after.replaceChildren(...inline(lesson.done))
