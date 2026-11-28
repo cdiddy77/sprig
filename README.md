@@ -57,6 +57,29 @@ A frame depends only on the program, the parameters, the seed, the growth time, 
 - The video export makes each frame in full, but it runs at the speed of the video. A video of 7 seconds takes 7 seconds or more.
 - The ZIP file of frames can be large. For example, 186 frames of the bromeliad use 172 MB. The browser holds the full file in memory.
 
+## Learn the language
+
+**Lessons.** Select **Learn** in the top bar. There are 15 lessons. Each lesson has a small program, a short text, and one task. You change the code, and the app tells you when the task is done.
+
+![A lesson in the sprig app](docs/lesson.png)
+
+| Lessons | Subject |
+|---|---|
+| 1 to 3 | The turtle, values on a symbol, and branches. |
+| 4 to 6 | Rules, buds, and a rule with a counter. |
+| 7 and 8 | Parameters with sliders, and random values in a range. |
+| 9 to 11 | A tree: branches in parts, forks, turns in space, and smaller branches at each level. |
+| 12 to 15 | Leaves, color, rules with alternatives, and motion. |
+
+- **Start again** puts the start program of the lesson in the editor.
+- **Show the answer** puts a program that does the task in the editor.
+- The app remembers the lessons that you completed, and the lesson that is open.
+- Before the first lesson, the app saves your program. Find it in the **Examples** menu as *My last draft*.
+
+**Help for a symbol.** Put the cursor on a symbol in the code. The line below the editor shows its meaning. On a computer, you can also hold the pointer on a symbol. The help knows the place of a symbol: `+` is a turn in a rule, and it is an addition in a value.
+
+**All symbols.** Select **?** below the editor, or *Symbols and functions* in the menu. This list has each turtle symbol, statement, operator, and function.
+
 ## Learn from the examples
 
 The **Examples** menu has programs with comments. Two good ones to start with:
@@ -228,9 +251,10 @@ src/core/      the language and the generation. Pure TypeScript, no browser code
   run.ts       the full pipeline
 src/render/    the canvas renderer and the SVG renderer
 src/worker/    the Web Worker that runs the core
-src/app/       the editor, the panel, the picture, the timeline, the seed sheet, and the exports
+src/learn/     the lessons and the help texts. No browser code.
+src/app/       the editor, the panel, the picture, the timeline, the seed sheet, the exports, and the lesson panel
 examples/      example programs
-tests/         tests for the core
+tests/         tests for the core, the lessons, and the help
 ```
 
 ## Sources

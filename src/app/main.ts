@@ -10,12 +10,15 @@ import type { Bounds } from '../core/scene'
 import { growthBounds } from '../render/canvas'
 import { toSvg } from '../render/svg'
 import type { Request, Response } from '../worker/protocol'
+import { describeAt } from '../learn/help'
+import { LESSONS, stripComments } from '../learn/lessons'
 import { createEditor, type Origin } from './editor'
 import { exportFrames, exportVideo, type AnimationPlan } from './export'
+import { LessonPanel, fillReference, showHint } from './learn'
 import { Panel, type Phase } from './panel'
 import { Runner } from './runner'
 import { SeedSheet } from './seeds'
-import { decodeLink, download, encodeLink, loadBackup, loadDraft, loadSettings, saveBackup, saveDraft, saveSettings } from './storage'
+import { decodeLink, download, encodeLink, loadBackup, loadDraft, loadLessonState, loadSettings, saveBackup, saveDraft, saveLessonState, saveSettings } from './storage'
 import { Viewport } from './viewport'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -31,7 +34,8 @@ const examples = Object.entries(files)
     title: /^\/\/\s*(.+?)(?:\.\s|\.?$)/m.exec(source)?.[1] ?? path,
   }))
   .sort((a, b) => Number(b.id === 'bromeliad') - Number(a.id === 'bromeliad') || a.title.localeCompare(b.title))
-const isExample = (text: string) => examples.some((e) => e.source === text)
+/** True if the text is an example or a lesson program with no change. Then the app does not keep a copy of it. */
+const isExample = (text: string) => examples.some((e) => e.source === text) || LESSONS.some((l) => l.start === text || l.answer === text)
 
 /** The time for the growth of the full plant at speed 1, in seconds. */
 const GROWTH_SECONDS = 6
@@ -84,6 +88,14 @@ async function main(): Promise<void> {
   const pending = new Map<string, string>()
   /** The parameter that the user drags now, and its text before the drag. */
   let drag: { name: string; original: string } | null = null
+  /** The lesson that is open, as an index of `LESSONS`. Null if the lessons are closed. */
+  let lessonAt: number | null = null
+  let pointerDown = false
+  window.addEventListener('pointerdown', () => (pointerDown = true), true)
+  window.addEventListener('pointerup', () => (pointerDown = false), true)
+  window.addEventListener('pointercancel', () => (pointerDown = false), true)
+  const lessonState = loadLessonState()
+  const lessonsDone = new Set(lessonState.done)
 
   // ---- parts ----
 
@@ -95,7 +107,23 @@ async function main(): Promise<void> {
   const menu = $<HTMLDetailsElement>('menu')
   const select = $<HTMLSelectElement>('examples')
 
-  const editor = createEditor($('code'), linked ?? draft ?? examples[0].source, onDocChange)
+  const hint = $('hint')
+  const reference = $<HTMLDialogElement>('reference')
+  const phone = window.matchMedia('(max-width: 760px)')
+  const lessons = new LessonPanel($('lesson'), {
+    open: openLesson,
+    close: closeLessons,
+    reset: () => lessonAt !== null && replaceAll(LESSONS[lessonAt].start),
+    answer: () => lessonAt !== null && replaceAll(LESSONS[lessonAt].answer),
+  })
+  const editor = createEditor($('editor'), linked ?? draft ?? examples[0].source, {
+    onChange: onDocChange,
+    onCursor: (pos) => showHint(hint, describeAt(editor.getDoc(), pos)),
+    onFocus: makeRoom,
+  })
+  showHint(hint, null)
+  fillReference(reference)
+  $('hint-all').onclick = () => reference.showModal()
   const viewport = new Viewport($<HTMLCanvasElement>('canvas'), (moved) => ($('fit').hidden = !moved))
   const panel = new Panel($('controls'), { onParam, onSeed })
   const sheet = new SeedSheet($('seeds'), onSeed, () => requestSheet())
@@ -158,6 +186,7 @@ async function main(): Promise<void> {
         hasMarks = false
       }
       showTime()
+      if (fresh && req.grow === undefined) checkTask(req.source, r)
       $('status').textContent = `${r.stats.modules.toLocaleString('en-US')} modules · ${r.stats.prims.toLocaleString('en-US')} parts · ${ms.toFixed(ms < 10 ? 1 : 0)} ms`
       if (req.grow === undefined) scheduleSheet()
     } else if (fresh) {
@@ -380,10 +409,11 @@ async function main(): Promise<void> {
 
   // ---- documents ----
 
-  function loadDoc(text: string): void {
+  /** Puts a program in the editor. With `keep`, the app saves the old program as "My last draft". */
+  function loadDoc(text: string, keep = true): void {
     const current = editor.getDoc()
     if (current === text) return
-    if (!isExample(current)) {
+    if (keep && !isExample(current)) {
       saveBackup(current)
       fillExamples()
     }
@@ -404,13 +434,82 @@ async function main(): Promise<void> {
 
   select.onchange = () => {
     const text = select.value === '#backup' ? loadBackup() : examples.find((e) => e.id === select.value)?.source
-    if (text) loadDoc(text)
+    if (text) leaveLessons(text)
+    select.value = ''
   }
+
+  // ---- lessons ----
+
+  /**
+   * On a phone, the keyboard leaves little room. When the user starts to edit,
+   * show only the task of the lesson. Wait until the finger is up: a layout that
+   * moves below the finger would select text.
+   */
+  function makeRoom(): void {
+    if (!phone.matches || !lessons.visible || lessons.collapsed) return
+    if (pointerDown) window.addEventListener('pointerup', () => lessons.setCollapsed(true), { once: true })
+    else lessons.setCollapsed(true)
+  }
+
+  //
+  // A lesson puts a small program in the editor and gives one task. The app
+  // examines each good run, and it marks the task as done when the program does it.
+
+  function saveLessons(): void {
+    saveLessonState({ at: lessonAt === null ? null : LESSONS[lessonAt].id, done: [...lessonsDone] })
+  }
+
+  function openLesson(index: number): void {
+    const lesson = LESSONS[Math.max(0, Math.min(LESSONS.length - 1, index))]
+    // The code of a lesson is an exercise. Only keep a copy of the program from before the lessons.
+    loadDoc(lesson.start, lessonAt === null)
+    lessonAt = LESSONS.indexOf(lesson)
+    lessons.show(lessonAt, lessonsDone)
+    document.body.dataset.tab = 'code'
+    saveLessons()
+  }
+
+  function closeLessons(): void {
+    lessonAt = null
+    lessons.hide()
+    saveLessons()
+  }
+
+  /** Opens a program that is not a lesson. */
+  function leaveLessons(text: string): void {
+    const inLesson = lessonAt !== null
+    if (inLesson) closeLessons()
+    loadDoc(text, !inLesson)
+  }
+
+  /** Opens the lesson that the user was in, or the first lesson that is not done. */
+  function resumeLessons(): void {
+    if (lessonAt !== null) return lessons.setCollapsed(false)
+    const saved = LESSONS.findIndex((l) => l.id === lessonState.at)
+    const todo = LESSONS.findIndex((l) => !lessonsDone.has(l.id))
+    openLesson(saved >= 0 ? saved : Math.max(0, todo))
+  }
+
+  /** Replaces the full program as one undo step. */
+  function replaceAll(text: string): void {
+    if (editor.getDoc() !== text) editor.replace(0, editor.getDoc().length, text, 'history')
+  }
+
+  function checkTask(source: string, result: RunResult): void {
+    if (lessonAt === null) return
+    const lesson = LESSONS[lessonAt]
+    if (lessonsDone.has(lesson.id) || !lesson.check(stripComments(source), result)) return
+    lessonsDone.add(lesson.id)
+    lessons.setDone(lessonsDone)
+    saveLessons()
+  }
+
+  $('learn').onclick = resumeLessons
 
   $<HTMLInputElement>('file').onchange = async (e) => {
     const input = e.target as HTMLInputElement
     const file = input.files?.[0]
-    if (file) loadDoc(await file.text())
+    if (file) leaveLessons(await file.text())
     input.value = ''
   }
 
@@ -452,6 +551,10 @@ async function main(): Promise<void> {
       $('file').click()
     } else if (act === 'save') {
       download('plant.sprig', editor.getDoc())
+    } else if (act === 'lessons') {
+      resumeLessons()
+    } else if (act === 'reference') {
+      reference.showModal()
     }
   })
   document.addEventListener('pointerdown', (e) => {
@@ -482,6 +585,15 @@ async function main(): Promise<void> {
   $('fit').onclick = () => viewport.reset()
 
   fillExamples()
+  // After a reload, the user is in the same lesson, with the same code.
+  const savedLesson = LESSONS.findIndex((l) => l.id === lessonState.at)
+  if (savedLesson >= 0 && linked === null && draft !== null) {
+    lessonAt = savedLesson
+    lessons.show(savedLesson, lessonsDone)
+    document.body.dataset.tab = 'code'
+  } else if (lessonState.at !== null) {
+    saveLessons()
+  }
   requestRun()
 }
 

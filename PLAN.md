@@ -476,7 +476,7 @@ The owner wants the tool to be more entertaining, and easier to learn. These ite
 - **Color controls.** `param pink = #f07a72` makes a color control. The bromeliad example now makes each palette from one color parameter.
 - **A tree with branches in parts and random bends.** The "Wild tree" example does this with three rules, and its comments explain each rule.
 
-**R1. Tutorials for the syntax.**
+**R1. Tutorials for the syntax.** (Built, see 5.7.)
 
 - A set of lessons in the app. Each lesson is a small program with a short text. The lessons go from one line (`F`) to a branch (`[ ]`), a rule, a value on a module, a condition, a random value, a shape, and a palette.
 - Each lesson has one task, for example "make the branches bend". The user changes the code and sees the result.
@@ -523,6 +523,29 @@ Differences from the plan:
 - **Random values changed.** Only `~`, `rand`, `gauss`, `pick`, and `vary` now use a place number. Thus an edit to a value without randomness does not change the random values of the rule. The pictures of the examples changed a small amount as a result.
 - **Motion in time runs the full pipeline.** The plan said the pipeline starts from the first stage that uses `time`. Now a new `time` value starts a new derivation. This is fast for the examples (the wild tree gets 40 to 80 pictures each second), but a large plant can be slow.
 - **Tests.** The core has 39 tests. They include: the growth at a whole step equals the step picture, the growth links, the `time` check, the ZIP writer, and the camera. Claude tested the timeline and the exports by hand in a browser, at desktop and phone sizes.
+
+### 5.7 Status of R1 Tutorials (2026-11-28)
+
+R1 is built. It is in the working tree.
+
+What R1 has:
+
+- **15 lessons** in the app, behind the **Learn** button. The sequence is: the turtle, values, branches, rules, buds, a counter, parameters, random values, a fork, space, thinner and shorter, leaves, color, chance, and motion.
+- **One tree for lessons 9 to 15.** Each lesson starts from the answer of the lesson before it. The last program is almost the "Wild tree" example. This answers the owner's request: a trunk in parts, with random angles in a limited range (lesson 8), and then a full tree.
+- **A task check.** Each lesson has a function that examines the code and the result of the run. The app marks the task as done. The check does not block the next lesson.
+- **Start again** and **Show the answer.** Each is one undo step.
+- **Progress.** The browser keeps the open lesson and the completed lessons. A reload keeps the code of the lesson.
+- **Help at the cursor.** The line below the editor shows the meaning of the symbol at the cursor. A pointer on a symbol shows the same help. The help uses the place of the symbol in its statement, because a symbol can be a turtle command or an operator.
+- **The list of all symbols** (the cheat sheet), from the **?** button and from the menu. The list and the help at the cursor use the same texts.
+- **Phone layout.** The lesson is above the code, in the Code tab. When the user starts to edit, the panel shows only the task.
+
+Differences from the plan in 5.5:
+
+- **The cheat sheet is a dialog,** not a panel. A panel had no room on a phone.
+- **Help on hover** is available, but the help at the cursor is the primary form, because a phone has no pointer.
+- **The task checks are simple.** Most checks use a pattern on the code. A correct program in an unusual form can fail a check. Then the user can continue to the next lesson.
+
+Tests: 56 new tests. Each lesson has tests: the start program runs and does not pass the check, and the answer runs and passes. The help has tests for turtle symbols, operators, rules, alternatives, statements, and shapes. A test compares the help with the function list of the language. Claude tested the lesson panel by hand in a browser at desktop and phone sizes.
 
 ### 5.3 Risks
 
