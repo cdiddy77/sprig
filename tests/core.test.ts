@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { fromRgb, mixColor, parseHex, rgbaToHex, toRgba } from '../src/core/color'
 import { modsToString } from '../src/core/derive'
 import { parse } from '../src/core/lang/parser'
-import { deriveSource, run } from '../src/core/run'
+import { clearCaches, deriveSource, run } from '../src/core/run'
 import { sceneHash } from '../src/core/scene'
+import { growthBounds } from '../src/render/canvas'
 import { toSvg } from '../src/render/svg'
+import { crc32, zipStore } from '../src/app/zip'
 
 const derived = (src: string, opts = {}) => modsToString(deriveSource(src, opts))
 const count = (text: string, ch: string) => text.split(ch).length - 1
@@ -163,5 +165,108 @@ describe('examples', () => {
   it('gives a different bromeliad for a different seed', () => {
     const src = readFileSync(join(dir, 'bromeliad.sprig'), 'utf8')
     expect(sceneHash(run(src, { seed: 1 }).scene!)).not.toBe(sceneHash(run(src, { seed: 2 }).scene!))
+  })
+})
+
+describe('growth and time', () => {
+  const double = 'steps 6\naxiom: F\nF -> FF'
+  const segs = (src: string, opts = {}) => run(src, opts).scene!.prims.filter((p) => p.k === 0)
+  const totalLength = (src: string, grow: number) => segs(src, { grow }).reduce((sum, p) => sum + Math.hypot(p.x1 - p.x0, p.y1 - p.y0), 0)
+
+  it('gives the picture of a step at a whole growth time', () => {
+    const bromeliad = readFileSync(join(__dirname, '..', 'examples', 'bromeliad.sprig'), 'utf8')
+    for (const src of [double, 'steps 5\naxiom: F\nF -> F+F--F+F', bromeliad]) {
+      clearCaches()
+      const a = sceneHash(run(src, { grow: 3 }).scene!)
+      clearCaches()
+      expect(a).toBe(sceneHash(run(src, { maxSteps: 3 }).scene!))
+    }
+  })
+
+  it('grows with no jump when a segment divides', () => {
+    expect(totalLength(double, 2)).toBeCloseTo(4, 9)
+    expect(totalLength(double, 2.0001)).toBeCloseTo(4, 2)
+    expect(totalLength(double, 2.5)).toBeCloseTo(6, 9)
+    expect(totalLength(double, 3)).toBeCloseTo(8, 9)
+  })
+
+  it('opens a new branch from an angle of 0, and from a length of 0', () => {
+    const [, branch] = segs('steps 1\naxiom: A\nA -> F[-(90)F(2)]', { grow: 0.5 })
+    // At half of the growth: the length is 1 of 2, and the angle is 45 of 90 degrees.
+    expect(Math.hypot(branch.x1 - branch.x0, branch.y1 - branch.y0)).toBeCloseTo(1, 9)
+    expect(branch.x1 - branch.x0).toBeCloseTo(Math.SQRT1_2, 9)
+    expect(branch.y1 - branch.y0).toBeCloseTo(Math.SQRT1_2, 9)
+  })
+
+  it('starts a value from the old value when a module replaces one of the same kind', () => {
+    const [seg] = segs('steps 3\naxiom: +(10) F\n+(a) -> +(a + 20)', { grow: 0.5 })
+    expect((Math.atan2(seg.x0 - seg.x1, seg.y1 - seg.y0) * 180) / Math.PI).toBeCloseTo(20, 9)
+  })
+
+  it('gives the same picture when it continues a stored derivation', () => {
+    const src = readFileSync(join(__dirname, '..', 'examples', 'wild-tree.sprig'), 'utf8')
+    const fresh = (opts: object) => {
+      clearCaches()
+      return sceneHash(run(src, opts).scene!)
+    }
+    const want = [{ grow: 2.5 }, { grow: 9.2 }, { grow: 4.7 }, {}, { grow: 30 }].map((o) => [o, fresh(o)] as const)
+    clearCaches()
+    for (const [opts, hash] of want) expect(sceneHash(run(src, opts).scene!)).toBe(hash)
+  })
+
+  it('knows if a program reads `time`', () => {
+    const still = 'axiom: F +(30) F'
+    const moving = 'axiom: F +(30 * sin(time * 90)) F'
+    expect(run(still).usesTime).toBe(false)
+    expect(run(moving).usesTime).toBe(true)
+    expect(sceneHash(run(still, { time: 0 }).scene!)).toBe(sceneHash(run(still, { time: 1 }).scene!))
+    expect(sceneHash(run(moving, { time: 0 }).scene!)).not.toBe(sceneHash(run(moving, { time: 1 }).scene!))
+    expect(sceneHash(run(moving, { time: 1 }).scene!)).toBe(sceneHash(run(moving, { time: 1 }).scene!))
+  })
+
+  it('does not let a program use the name `time` for its own value', () => {
+    expect(run('param time = 1\naxiom: F').diagnostics[0].message).toMatch(/built-in/)
+  })
+})
+
+describe('zip', () => {
+  it('computes the standard CRC-32', () => {
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926)
+  })
+
+  it('writes one entry for each file', async () => {
+    const bytes = new Uint8Array(await zipStore([{ name: 'a.txt', data: new Uint8Array([1, 2, 3]) }, { name: 'b.txt', data: new Uint8Array(0) }]).arrayBuffer())
+    const view = new DataView(bytes.buffer)
+    expect(view.getUint32(0, true)).toBe(0x04034b50)
+    const end = bytes.length - 22
+    expect(view.getUint32(end, true)).toBe(0x06054b50)
+    expect(view.getUint16(end + 10, true)).toBe(2)
+    expect(view.getUint32(view.getUint32(end + 16, true), true)).toBe(0x02014b50)
+  })
+})
+
+describe('growth camera', () => {
+  const full = { minX: -4, minY: 0, maxX: 4, maxY: 10 }
+  const at = (p: number) => ({ minX: -4 * p, minY: 0, maxX: 4 * p, maxY: 10 * p })
+  const height = (p: number) => {
+    const b = growthBounds(at(p), full)
+    return (10 * p) / (b.maxY - b.minY)
+  }
+
+  it('shows the full bounds for the full plant', () => {
+    const b = growthBounds(full, full)
+    for (const k of ['minX', 'minY', 'maxX', 'maxY'] as const) expect(b[k]).toBeCloseTo(full[k], 9)
+  })
+
+  it('keeps the plant in the picture, and never makes it smaller when it grows', () => {
+    let last = 0
+    for (let p = 0.01; p <= 1; p += 0.01) {
+      const b = growthBounds(at(p), full)
+      expect(b.minY).toBeLessThanOrEqual(1e-9)
+      expect(b.maxY).toBeGreaterThanOrEqual(10 * p - 1e-9)
+      expect(height(p)).toBeGreaterThanOrEqual(last)
+      last = height(p)
+    }
+    expect(height(0.08)).toBeGreaterThan(0.3)
   })
 })

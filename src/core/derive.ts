@@ -19,6 +19,12 @@ export interface Mod {
   birth: number
   /** The source offset of the module, for error messages. */
   at: number
+  /**
+   * The number values at the start of the growth of this module. A module has them
+   * when it replaces a module of the same kind. For example, in `F -> FF` each new
+   * `F` starts with half of the length of the old `F`, so the growth has no jump.
+   */
+  from?: number[]
 }
 
 export interface DeriveOptions {
@@ -34,20 +40,37 @@ export interface Derivation {
   steps: number
 }
 
+/** A derivation that can continue. The growth animation adds one step at a time. */
+export interface DeriveState {
+  r: Resolved
+  env: Env
+  mods: Mod[]
+  /** The number of steps that changed the string. */
+  step: number
+  /** True when no production applies, so more steps change nothing. */
+  done: boolean
+}
+
 const AXIOM_KEY = 0x5eed
 const CHOICE_SITE = 0x51ed
 
-export function derive(r: Resolved, opts: DeriveOptions = {}): Derivation {
-  const axiom = r.program.axiom
-  if (!axiom) return { mods: [], steps: 0 }
-  const limit = Math.min(r.steps, opts.maxSteps ?? Infinity)
-  const maxModules = opts.maxModules ?? 500_000
+export function deriveStart(r: Resolved): DeriveState {
+  const axiom = r.program.axiom ?? []
   const env = makeEnv(r)
+  const mods = axiom.map((m, j) => instantiate(m, env, hashCombine(AXIOM_KEY, j), 0))
+  return { r, env, mods, step: 0, done: mods.length === 0 }
+}
 
-  let mods: Mod[] = axiom.map((m, j) => instantiate(m, env, hashCombine(AXIOM_KEY, j), 0))
-  let steps = 0
-  for (let step = 1; step <= limit; step++) {
-    if (opts.deadline && Date.now() > opts.deadline) throw tooSlow(axiom[0])
+/** Continues a derivation until the given step, the `steps` limit, or the end of the growth. */
+export function deriveAdvance(st: DeriveState, toStep: number, opts: DeriveOptions = {}): void {
+  const { r, env } = st
+  const limit = Math.min(r.steps, toStep)
+  const maxModules = opts.maxModules ?? 500_000
+  const first = r.program.axiom?.[0]
+  while (!st.done && st.step < limit) {
+    if (opts.deadline && Date.now() > opts.deadline) throw tooSlow(first)
+    const step = st.step + 1
+    const mods = st.mods
     const next: Mod[] = []
     let changed = false
     for (let i = 0; i < mods.length; i++) {
@@ -62,20 +85,74 @@ export function derive(r: Resolved, opts: DeriveOptions = {}): Derivation {
       const altIndex = p.alts.length > 1 ? choose(p, m, env, r.seed) : 0
       const succ = p.alts[altIndex].mods
       const base = hashCombine(hashCombine(m.id, p.key), altIndex)
+      const start = next.length
       for (let j = 0; j < succ.length; j++) next.push(instantiate(succ[j], env, hashCombine(base, j), step))
+      linkGrowth(m, next, start)
       if (next.length > maxModules) {
         throw new SprigError(
           `The plant has more than ${maxModules.toLocaleString('en-US')} modules at step ${step}. Make \`steps\` smaller, or change the rules.`,
           p.span,
         )
       }
-      if ((i & 8191) === 8191 && opts.deadline && Date.now() > opts.deadline) throw tooSlow(axiom[0])
+      if ((i & 8191) === 8191 && opts.deadline && Date.now() > opts.deadline) throw tooSlow(first)
     }
-    if (!changed) break
-    mods = next
-    steps = step
+    if (!changed) {
+      st.done = true
+      break
+    }
+    st.mods = next
+    st.step = step
   }
-  return { mods, steps }
+}
+
+export function derive(r: Resolved, opts: DeriveOptions = {}): Derivation {
+  const st = deriveStart(r)
+  deriveAdvance(st, opts.maxSteps ?? Infinity, opts)
+  return { mods: st.mods, steps: st.step }
+}
+
+const isNumber = (v: Value): v is number => typeof v === 'number'
+const drawLength = (m: Mod): number => (m.args.length === 0 ? 1 : isNumber(m.args[0]) ? m.args[0] : 0)
+
+/**
+ * Gives start values to the new modules that continue the old module `parent`.
+ * Only the modules that are not in a branch (`[ ]`) of the successor continue it.
+ */
+function linkGrowth(parent: Mod, next: Mod[], start: number): void {
+  const name = parent.name
+  if (name === 'F' || name === 'f') {
+    // The new segments share the length of the old segment.
+    const length = drawLength(parent)
+    let depth = 0
+    let total = 0
+    for (let i = start; i < next.length; i++) {
+      const c = next[i]
+      if (c.name === '[') depth++
+      else if (c.name === ']') depth--
+      else if (depth === 0 && (c.name === 'F' || c.name === 'f')) total += drawLength(c)
+    }
+    if (total <= 0) return
+    depth = 0
+    for (let i = start; i < next.length; i++) {
+      const c = next[i]
+      if (c.name === '[') depth++
+      else if (c.name === ']') depth--
+      else if (depth === 0 && (c.name === 'F' || c.name === 'f')) c.from = [(length * drawLength(c)) / total]
+    }
+  } else if ((name.length === 1 && '+-&^\\/!'.includes(name)) || name[0] === '@') {
+    // A turn, a width, or a shape that replaces one of the same kind starts from the old values.
+    if (parent.args.length === 0 || !parent.args.every(isNumber)) return
+    let depth = 0
+    for (let i = start; i < next.length; i++) {
+      const c = next[i]
+      if (c.name === '[') depth++
+      else if (c.name === ']') depth--
+      else if (depth === 0 && c.name === name && c.args.length === parent.args.length && c.args.every(isNumber)) {
+        c.from = parent.args as number[]
+        return
+      }
+    }
+  }
 }
 
 function tooSlow(at: ModuleExpr | undefined): SprigError {

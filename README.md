@@ -31,19 +31,38 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Errors.** An error shows in the code and above the picture. The last good picture stays on the screen, dimmed.
 - **Sliders.** Each `param` line in the code makes a control. When you move a control, it writes the new value into the code. One slider drag is one undo step.
 - **Seed.** The seed sets all random values. Use the arrows or **New** to change it. The seed sheet shows nine other seeds. Click a small picture to use its seed.
-- **Growth.** The slider below the picture shows each growth step. The play button shows the steps in sequence.
+- **Growth.** The play button below the picture shows the plant as it grows. Drag the slider to see a moment of the growth. The loop button repeats the growth. The speed menu changes the speed.
 - **Picture.** Drag to move the picture. Use the wheel or two fingers to zoom. Double-click or select **Fit** to see the full plant.
 - **Share.** This button copies a link. The link has the full program in it.
-- **Menu.** Export a PNG or an SVG file, open or save a program file, and set the delays.
+- **Menu.** Export a PNG file, an SVG file, a video, or a ZIP file of PNG frames. Open or save a program file. Set the delays.
 
 On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code.
+
+## Motion
+
+A picture can move in two ways.
+
+**Growth.** The growth slider gives a growth time in steps. The time can be a fraction. At 3.5, the parts from step 4 are at half of their size. sprig makes the change between two steps smooth:
+
+- A new segment or shape grows from nothing to its full size.
+- When a rule replaces `F` with `F F`, the two new segments start with the length of the old segment.
+- When a rule replaces a turn, a width, or a shape with one of the same kind, the value changes smoothly. The symbols are `+ - & ^ \ / !` and `@Name`.
+
+**Time.** The name `time` is the time in seconds. Use it in a value to make a part move. For example, `+(4 * sin(time * 80))` turns a branch left and right. When a program uses `time`, the play button runs the time, and the picture moves after the growth is complete. The *Wild tree* and *Bromeliad flower spike* examples use `time`.
+
+A frame depends only on the program, the parameters, the seed, the growth time, and `time`. Thus the same moment always gives the same picture.
+
+**Export.** *Export video* makes a video file of the growth and the motion, at 30 frames for each second. The format is WebM. If the browser cannot make WebM, the format is MP4. *Export PNG frames* makes a ZIP file with one PNG file for each frame.
+
+- The video export makes each frame in full, but it runs at the speed of the video. A video of 7 seconds takes 7 seconds or more.
+- The ZIP file of frames can be large. For example, 186 frames of the bromeliad use 172 MB. The browser holds the full file in memory.
 
 ## Learn from the examples
 
 The **Examples** menu has programs with comments. Two good ones to start with:
 
-- **Wild tree.** Three rules make a tree. Each branch has some parts, and each part bends by a random angle. The comments explain each rule.
-- **Bromeliad flower spike.** One color parameter makes each palette, so the color controls change the full plant.
+- **Wild tree.** Three rules make a tree. Each branch has some parts, and each part bends by a random angle. The comments explain each rule. The **Wind** control makes the branches move.
+- **Bromeliad flower spike.** One color parameter makes each palette, so the color controls change the full plant. The **Sway** control makes the spike move.
 
 ## The language
 
@@ -100,6 +119,7 @@ The **axiom** is the start string. A **rule** (a production) replaces a module w
 - A rule can have a condition after `:`.
 - A rule can have alternatives. Each alternative starts with `|`, a weight, and `:`. sprig selects one alternative with the seed.
 - A rule continues on the next line, until a line starts a new statement.
+- A rule can also replace `f`, a shape, or one of the symbols `+ - & ^ \ / !`. For example, `!(w) -> !(w * 1.2)` makes each stem thicker in each step.
 
 ```
 axiom: A(5)
@@ -165,6 +185,7 @@ In `fill`, the name `u` is the position along the shape: 0 at the base and 1 at 
 - Math: `sin cos tan asin acos atan atan2 sqrt abs floor ceil round exp log pow min max clamp`. Angles are in degrees.
 - `mix(a, b, t)` mixes two numbers or two colors. `smooth(lo, hi, x)` gives a soft step from 0 to 1. `if(test, a, b)` selects a value.
 - Constants: `pi`, and `golden` (the golden angle, 137.5 degrees).
+- `time` is the time of the frame, in seconds. See *Motion*. You cannot use `time`, `pi`, or `golden` as the name of a parameter or a value.
 
 ### Randomness
 
@@ -192,7 +213,7 @@ Each random value comes from a hash of the seed, the identity of the module, and
 - A plant can have 500,000 modules. A run can take 2.5 seconds. After that, sprig stops the run and shows a message.
 - Different browser engines can give very small differences in a picture, because their math functions are not identical.
 
-Version 0.1 does not have these parts: leaves with veins, vein networks, context-sensitive rules, and smooth growth animation. `PLAN.md` gives the sequence for them.
+Version 0.1 does not have these parts: leaves with veins, vein networks, and context-sensitive rules. `PLAN.md` gives the sequence for them.
 
 ## Project layout
 
@@ -207,7 +228,7 @@ src/core/      the language and the generation. Pure TypeScript, no browser code
   run.ts       the full pipeline
 src/render/    the canvas renderer and the SVG renderer
 src/worker/    the Web Worker that runs the core
-src/app/       the editor, the panel, the picture, and the seed sheet
+src/app/       the editor, the panel, the picture, the timeline, the seed sheet, and the exports
 examples/      example programs
 tests/         tests for the core
 ```

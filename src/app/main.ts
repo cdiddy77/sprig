@@ -1,5 +1,5 @@
 // The app. This module connects the editor, the worker, the picture, the
-// parameter panel, and the seed sheet.
+// parameter panel, the seed sheet, and the timeline.
 
 import './style.css'
 import { parse } from '../core/lang/parser'
@@ -7,9 +7,11 @@ import type { ParamDecl } from '../core/lang/ast'
 import type { ParamValue } from '../core/resolve'
 import type { RunResult } from '../core/run'
 import type { Bounds } from '../core/scene'
+import { growthBounds } from '../render/canvas'
 import { toSvg } from '../render/svg'
 import type { Request, Response } from '../worker/protocol'
 import { createEditor, type Origin } from './editor'
+import { exportFrames, exportVideo, type AnimationPlan } from './export'
 import { Panel, type Phase } from './panel'
 import { Runner } from './runner'
 import { SeedSheet } from './seeds'
@@ -31,6 +33,11 @@ const examples = Object.entries(files)
   .sort((a, b) => Number(b.id === 'bromeliad') - Number(a.id === 'bromeliad') || a.title.localeCompare(b.title))
 const isExample = (text: string) => examples.some((e) => e.source === text)
 
+/** The time for the growth of the full plant at speed 1, in seconds. */
+const GROWTH_SECONDS = 6
+/** With the loop on, the full plant stays for this time before the growth starts again. */
+const HOLD_MS = 1000
+
 async function main(): Promise<void> {
   const settings = loadSettings()
   const linked = await decodeLink(location.hash)
@@ -46,13 +53,25 @@ async function main(): Promise<void> {
   /** The last run with no error. */
   let good: RunResult | null = null
   let seed = 1
-  /** The bounds and the step count of the last full run. The growth playback uses them. */
+  /** The bounds and the step count of the full plant. The picture keeps these bounds during an animation. */
   let fullBounds: Bounds | null = null
   let fullSteps = 0
-  /** The derivation step on the screen, or null for the last step. */
-  let playStep: number | null = null
+  /** The program and the values that `fullBounds` and `fullSteps` are for. */
+  let fullKey = ''
+  /** True if the program reads `time`. */
+  let usesTime = false
+  /** The growth time on the screen, in derivation steps. Null is the full plant. */
+  let growT: number | null = null
+  /** The value of `time` in the program, in seconds. */
+  let clock = 0
   let playing = false
-  let playTimer = 0
+  let loop = false
+  let speed = 1
+  let lastTick = 0
+  let heldAt = 0
+  let frame = 0
+  let exporting: AbortController | null = null
+  let hasMarks = false
   let runTimer = 0
   let saveTimer = 0
   let sheetTimer = 0
@@ -72,6 +91,7 @@ async function main(): Promise<void> {
   const errorBox = $('error')
   const stepsInput = $<HTMLInputElement>('steps')
   const playButton = $('play')
+  const loopButton = $('loop')
   const menu = $<HTMLDetailsElement>('menu')
   const select = $<HTMLSelectElement>('examples')
 
@@ -84,9 +104,12 @@ async function main(): Promise<void> {
 
   // ---- run ----
 
+  const keyOf = (req: Extract<Request, { kind: 'run' }>) => JSON.stringify(req.overrides ?? {}) + req.source
+
   function onDocChange(origin: Origin): void {
-    stopPlay(false)
-    playStep = null
+    // The number of steps can be different now, so show the full plant.
+    growT = null
+    if (playing && !usesTime) stopPlay()
     clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => saveDraft(editor.getDoc()), 400)
     clearTimeout(runTimer)
@@ -99,7 +122,8 @@ async function main(): Promise<void> {
     clearTimeout(runTimer)
     const req: Request = { kind: 'run', source: editor.getDoc() }
     if (Object.keys(overrides).length) req.overrides = { ...overrides }
-    if (playStep !== null) req.maxSteps = playStep
+    if (growT !== null) req.grow = growT
+    if (clock > 0) req.time = clock
     runner.request(req)
   }
 
@@ -108,13 +132,19 @@ async function main(): Promise<void> {
     const r = res.result
     const fresh = req.source === editor.getDoc()
     if (r.ok && r.scene) {
-      if (req.maxSteps === undefined) {
+      usesTime = r.usesTime
+      // Keep the bounds of the first full picture of a program. Then the picture
+      // does not move when the plant grows or sways.
+      if (req.grow === undefined && fullKey !== keyOf(req)) {
+        fullKey = keyOf(req)
         fullBounds = r.scene.bounds
         fullSteps = r.steps
       }
       good = r
       seed = r.seed
-      viewport.setScene(r.scene, fullBounds ?? r.scene.bounds)
+      // While the plant grows, the camera starts closer and moves out.
+      const area = fullBounds ?? r.scene.bounds
+      viewport.setScene(r.scene, req.grow === undefined ? area : growthBounds(r.scene.bounds, area))
       panel.sync(r.params, r.seed)
       if (!sheetStarted) {
         sheetStarted = true
@@ -123,15 +153,16 @@ async function main(): Promise<void> {
       sheet.setCurrent(r.seed)
       stage.classList.remove('stale')
       errorBox.hidden = true
-      if (fresh) editor.setDiagnostics([])
-      const step = playStep ?? fullSteps
-      stepsInput.max = String(Math.max(1, fullSteps))
-      stepsInput.value = String(step)
-      $('steplabel').textContent = `step ${step} / ${fullSteps}`
+      if (fresh && hasMarks) {
+        editor.setDiagnostics([])
+        hasMarks = false
+      }
+      showTime()
       $('status').textContent = `${r.stats.modules.toLocaleString('en-US')} modules · ${r.stats.prims.toLocaleString('en-US')} parts · ${ms.toFixed(ms < 10 ? 1 : 0)} ms`
-      if (req.maxSteps === undefined) scheduleSheet()
+      if (req.grow === undefined) scheduleSheet()
     } else if (fresh) {
       editor.setDiagnostics(r.diagnostics)
+      hasMarks = true
       showError(r.diagnostics[0]?.message ?? 'The program has an error.', r.diagnostics[0]?.from, r.diagnostics.length)
     }
   }
@@ -145,6 +176,7 @@ async function main(): Promise<void> {
   }
 
   function onStuck(): void {
+    stopPlay()
     showError('The program took too long, and sprig stopped it. Make `steps` smaller.')
   }
 
@@ -217,44 +249,113 @@ async function main(): Promise<void> {
     }
   }
 
-  // ---- growth: the steps slider and the play button ----
+  // ---- the timeline: growth and motion ----
+  //
+  // Two values change during an animation. `growT` is the growth time in steps.
+  // `clock` is the value of `time` in the program, in seconds.
+
+  /** The growth speed at speed 1, in steps for each second. */
+  const growthRate = () => Math.max(1, Math.min(40, fullSteps / GROWTH_SECONDS))
+
+  function showTime(): void {
+    const at = growT === null ? fullSteps : Math.min(growT, fullSteps)
+    stepsInput.max = String(Math.max(1, fullSteps))
+    // Do not move the slider while the user holds it.
+    if (playing || document.activeElement !== stepsInput) stepsInput.value = String(at)
+    $('steplabel').textContent = `step ${growT === null ? fullSteps : at.toFixed(1)} / ${fullSteps}`
+  }
+
+  function tick(now: number): void {
+    if (!playing) return
+    const dt = Math.min(0.1, (now - lastTick) / 1000) * speed
+    lastTick = now
+    clock += dt
+    let changed = usesTime
+    if (growT !== null) {
+      growT += dt * growthRate()
+      changed = true
+      if (growT >= fullSteps) {
+        growT = null
+        heldAt = now
+      }
+    } else if (loop) {
+      if (now - heldAt > HOLD_MS) {
+        growT = 0
+        changed = true
+      }
+    } else if (!usesTime) {
+      // The plant is full, and nothing moves.
+      return stopPlay()
+    }
+    if (changed) requestRun()
+    frame = requestAnimationFrame(tick)
+  }
 
   function startPlay(): void {
-    if (!good || fullSteps < 1) return
+    if (!good || playing || exporting) return
     playing = true
+    lastTick = heldAt = performance.now()
+    // If the plant is full and nothing moves with the time, show the growth again.
+    if (growT === null && !usesTime && fullSteps > 0) growT = 0
     playButton.textContent = '❚❚'
-    playButton.setAttribute('aria-label', 'Stop the growth')
-    playStep = 0
-    requestRun()
-    playTimer = window.setInterval(
-      () => {
-        if (playStep === null || playStep >= fullSteps) return stopPlay(true)
-        playStep++
-        requestRun()
-      },
-      Math.max(50, Math.min(400, 3200 / fullSteps)),
-    )
+    playButton.setAttribute('aria-label', 'Pause')
+    frame = requestAnimationFrame(tick)
   }
 
-  function stopPlay(finish: boolean): void {
+  function stopPlay(): void {
     if (!playing) return
     playing = false
-    clearInterval(playTimer)
+    cancelAnimationFrame(frame)
     playButton.textContent = '▶'
-    playButton.setAttribute('aria-label', 'Play the growth')
-    if (finish) {
-      playStep = null
-      requestRun()
-    }
+    playButton.setAttribute('aria-label', 'Play')
   }
 
-  playButton.onclick = () => (playing ? stopPlay(true) : startPlay())
+  playButton.onclick = () => (playing ? stopPlay() : startPlay())
   stepsInput.oninput = () => {
-    stopPlay(false)
-    const k = Number(stepsInput.value)
-    playStep = k >= fullSteps ? null : k
+    stopPlay()
+    const v = Number(stepsInput.value)
+    growT = v >= fullSteps ? null : v
+    showTime()
     requestRun()
   }
+  loopButton.onclick = () => {
+    loop = !loop
+    loopButton.setAttribute('aria-pressed', String(loop))
+  }
+  $<HTMLSelectElement>('speed').onchange = (e) => (speed = Number((e.target as HTMLSelectElement).value) || 1)
+
+  async function exportAnimation(kind: 'video' | 'frames'): Promise<void> {
+    if (!good || !fullBounds || exporting) return
+    stopPlay()
+    const plan: AnimationPlan = {
+      source: editor.getDoc(),
+      overrides: { ...overrides },
+      steps: fullSteps,
+      rate: growthRate() * speed,
+      usesTime,
+      bounds: fullBounds,
+      ...viewport.size,
+    }
+    const abort = (exporting = new AbortController())
+    const label = kind === 'video' ? 'Video' : 'PNG frames'
+    const onProgress = (done: number, total: number) => ($('progress-text').textContent = `${label}: frame ${done} of ${total}`)
+    onProgress(0, 0)
+    $('progress').hidden = false
+    try {
+      if (kind === 'video') {
+        const { blob, ext } = await exportVideo(plan, onProgress, abort.signal)
+        download(`sprig-seed${seed}.${ext}`, blob)
+      } else {
+        download(`sprig-seed${seed}-frames.zip`, await exportFrames(plan, onProgress, abort.signal))
+      }
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') toast((e as Error).message)
+    } finally {
+      $('progress').hidden = true
+      exporting = null
+    }
+  }
+  $('progress-stop').onclick = () => exporting?.abort()
 
   // ---- seed sheet ----
 
@@ -286,10 +387,11 @@ async function main(): Promise<void> {
       saveBackup(current)
       fillExamples()
     }
+    stopPlay()
+    clock = 0
     overrides = {}
     pending.clear()
     drag = null
-    fullBounds = null
     sheetStarted = false
     viewport.reset()
     editor.setDoc(text)
@@ -344,6 +446,8 @@ async function main(): Promise<void> {
     } else if (act === 'svg' && good?.scene) {
       const { width, height } = viewport.size
       download(name + '.svg', toSvg(good.scene, { width: Math.round(width), height: Math.round(height) }), 'image/svg+xml')
+    } else if (act === 'video' || act === 'frames') {
+      await exportAnimation(act)
     } else if (act === 'open') {
       $('file').click()
     } else if (act === 'save') {

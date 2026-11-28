@@ -30,9 +30,15 @@ export const KEYWORDS = [
   'shape',
 ]
 const KEYWORD_SET = new Set(KEYWORDS)
+const RANDOM_FUNCTIONS = new Set(['rand', 'gauss', 'pick', 'vary'])
+/** Built-in values. A program cannot give these names to its own values. */
+const RESERVED = new Set(['time', 'pi', 'golden'])
 
 /** The one-character turtle symbols. `F`, `f`, `C` and `@Name` are also turtle commands. */
 export const TURTLE_SYMBOLS = '+-&^\\/|$[]!{.}%'
+
+/** The turtle symbols that a production can replace, for example `!(w) -> !(w * 1.2)`. */
+const RULE_SYMBOLS = '+-&^\\/!'
 
 const NUM = /(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/y
 const IDENT = /[a-z][A-Za-z0-9_]*/y
@@ -258,7 +264,7 @@ class Parser {
     const m = IDENT.exec(s)
     const word = m ? m[0] : ''
     if (!KEYWORD_SET.has(word)) {
-      if (/[A-Z]/.test(s[from]) && this.lineHasArrow(from)) return this.production()
+      if (from < s.length && (/[A-Zf@]/.test(s[from]) || RULE_SYMBOLS.includes(s[from])) && this.lineHasArrow(from)) return this.production()
       throw new SprigError('Expected a statement, for example `axiom: F` or `F -> F[+F]F`.', { from, to: this.lineEnd(from) })
     }
     this.pos += word.length
@@ -368,6 +374,7 @@ class Parser {
   private declName(): string {
     const t = this.expectIdent()
     if (KEYWORD_SET.has(t.text)) throw new SprigError(`\`${t.text}\` is a keyword. Use a different name.`, t)
+    if (RESERVED.has(t.text)) throw new SprigError(`\`${t.text}\` is a built-in value. Use a different name.`, t)
     if (this.globalNames.has(t.text)) throw new SprigError(`The name \`${t.text}\` is already in use.`, t)
     this.globalNames.add(t.text)
     return t.text
@@ -424,7 +431,18 @@ class Parser {
 
   private production(): void {
     const from = this.pos
-    const name = this.readName('a module name').text
+    // The module that the rule replaces: a module name, a shape (`@Name`), `f`, or a turtle symbol.
+    const c = this.src[from]
+    let name: string
+    if (c === '@') {
+      this.pos++
+      name = '@' + this.readName('a shape name').text
+    } else if (c === 'f' || RULE_SYMBOLS.includes(c)) {
+      this.pos++
+      name = c
+    } else {
+      name = this.readName('a module name').text
+    }
     const formals = this.formals()
     const n = this.prodCount.get(name) ?? 0
     this.prodCount.set(name, n + 1)
@@ -618,7 +636,9 @@ class Parser {
   private call(name: Tok): CallExpr {
     this.pos++
     this.depth++
-    const site = this.newSite()
+    // Only a random function gets a site. Thus a new call of `sin` in a rule does
+    // not change the random values of that rule.
+    const site = RANDOM_FUNCTIONS.has(name.text) ? this.newSite() : 0
     const args: Expr[] = []
     const named: { name: string; e: Expr }[] = []
     if (!this.eatOp(')')) {

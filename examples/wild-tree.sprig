@@ -12,6 +12,7 @@ param bend = 12 in 0..40 "Random bend"
 param fork = 32 in 5..80 "Fork angle"
 param shorter = 0.8 in 0.5..0.95 "Length ratio"
 param thinner = 0.68 in 0.4..0.95 "Width ratio"
+param wind = 2 in 0..8 "Wind"
 param turn = 0 in 0..360 "Turn the tree"
 param bark = #9c7b5a "Bark color"
 param green = #7fb069 "Leaf color"
@@ -26,8 +27,12 @@ axiom: /(turn) C(bark) Branch(levels, parts, 2.2, 0.3)
 
 // Rule 1, a part. Draw a short segment, then turn by a small random angle.
 // `0 ~ bend` is a value from -bend to +bend. This rule applies `parts` times.
+// The wind adds an angle that changes with `time`. Thin branches move more than
+// the trunk. Push the play button to see the wind.
 Branch(n, k, l, w) : k > 0 ->
-  !(w) F(l / parts) +(0 ~ bend) &(0 ~ bend)
+  !(w) F(l / parts)
+  +((0 ~ bend) + wind * (1 - n / (levels + 1)) * sin(time * 80 + n * 60 + k * 25))
+  &(0 ~ bend)
   Branch(n, k - 1, l, w * thinner ^ (1 / parts))
 
 // Rule 2, a fork. The branch has no parts left, so it divides.
