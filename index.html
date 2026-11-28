@@ -21,6 +21,7 @@
           <span class="sr">Example</span>
           <select id="examples" title="Open an example"></select>
         </label>
+        <button id="learn" class="btn" title="Lessons: learn the language in small steps">Learn</button>
         <span class="grow"></span>
         <button id="share" class="btn" title="Copy a link to this program">Share</button>
         <details id="menu">
@@ -35,6 +36,9 @@
             <button data-act="open">Open a file…</button>
             <button data-act="save">Save as a file</button>
             <hr />
+            <button data-act="lessons">Lessons</button>
+            <button data-act="reference">Symbols and functions</button>
+            <hr />
             <label>Run delay <input id="set-run" type="number" min="0" max="2000" step="10" inputmode="numeric" /> ms</label>
             <label>Write delay <input id="set-write" type="number" min="0" max="2000" step="10" inputmode="numeric" /> ms</label>
             <p class="hint">Run delay: the time from a key press to a new picture. Write delay: the time from a slider move to a change in the code.</p>
@@ -43,7 +47,14 @@
         <input id="file" type="file" accept=".sprig,.txt,text/plain" hidden />
       </header>
 
-      <section id="code" aria-label="Program"></section>
+      <section id="code" aria-label="Program">
+        <section id="lesson" aria-label="Lesson" hidden></section>
+        <div id="editor"></div>
+        <div id="hintbar">
+          <div id="hint" role="status"></div>
+          <button id="hint-all" class="icon" title="Show all symbols and functions" aria-label="Show all symbols and functions">?</button>
+        </div>
+      </section>
 
       <section id="stage" aria-label="Picture">
         <canvas id="canvas"></canvas>
@@ -80,6 +91,7 @@
         <section id="seeds" aria-label="Seed sheet"></section>
       </aside>
     </div>
+    <dialog id="reference" aria-label="Symbols and functions"></dialog>
     <div id="toast" role="status" hidden></div>
     <script type="module" src="/src/app/main.ts"></script>
   </body>

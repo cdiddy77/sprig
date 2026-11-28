@@ -4,11 +4,13 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { HighlightStyle, StreamLanguage, bracketMatching, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
 import { Annotation, EditorState, Transaction } from '@codemirror/state'
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
+import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, hoverTooltip, keymap, lineNumbers } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { FUNCTION_NAMES } from '../core/eval'
 import type { Diagnostic } from '../core/lang/ast'
 import { KEYWORDS } from '../core/lang/parser'
+import { describeAt } from '../learn/help'
+import { helpNodes } from './learn'
 
 /** Where a change comes from. The app runs a `panel` change at once and a `user` change after a delay. */
 export type Origin = 'user' | 'panel' | 'load' | 'quiet'
@@ -74,6 +76,7 @@ const theme = EditorView.theme(
     '.cm-activeLineGutter': { backgroundColor: '#161f1b', color: '#8a9e93' },
     '.cm-matchingBracket': { backgroundColor: '#35503f', outline: 'none' },
     '.cm-tooltip': { backgroundColor: '#17211c', border: '1px solid #24332b', borderRadius: '6px' },
+    '.cm-tooltip.cm-tooltip-hover': { maxWidth: '340px', padding: '6px 9px', fontFamily: 'system-ui, sans-serif', fontSize: '12.5px', lineHeight: '1.4' },
     '.cm-diagnostic': { fontFamily: 'system-ui, sans-serif', padding: '5px 8px' },
   },
   { dark: true },
@@ -87,7 +90,31 @@ export interface Editor {
   setDiagnostics(diagnostics: Diagnostic[]): void
 }
 
-export function createEditor(parent: HTMLElement, doc: string, onChange: (origin: Origin) => void): Editor {
+export interface EditorHooks {
+  onChange(origin: Origin): void
+  /** The cursor moved, or the text at the cursor changed. `pos` is the position of the cursor. */
+  onCursor(pos: number): void
+  /** The editor got the focus. */
+  onFocus(): void
+}
+
+/** Shows the meaning of the symbol below the pointer. */
+const hoverHelp = hoverTooltip((view, pos) => {
+  const help = describeAt(view.state.doc.toString(), pos)
+  if (!help) return null
+  return {
+    pos,
+    above: true,
+    create: () => {
+      const dom = document.createElement('div')
+      dom.className = 'help'
+      dom.append(...helpNodes(help))
+      return { dom }
+    },
+  }
+})
+
+export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHooks): Editor {
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -106,12 +133,15 @@ export function createEditor(parent: HTMLElement, doc: string, onChange: (origin
         // On a narrow screen, long lines wrap. A sideways scroll is hard to use with touch.
         window.matchMedia('(max-width: 760px)').matches ? EditorView.lineWrapping : [],
         theme,
+        hoverHelp,
+        EditorView.domEventHandlers({ focus: () => hooks.onFocus() }),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.updateListener.of((u) => {
+          if (u.docChanged || u.selectionSet) hooks.onCursor(u.state.selection.main.head)
           if (!u.docChanged) return
           let origin: Origin = 'user'
           for (const tr of u.transactions) origin = tr.annotation(originNote) ?? origin
-          if (origin !== 'quiet') onChange(origin)
+          if (origin !== 'quiet') hooks.onChange(origin)
         }),
       ],
     }),

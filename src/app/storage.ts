@@ -3,6 +3,7 @@
 const DRAFT = 'sprig.draft'
 const BACKUP = 'sprig.backup'
 const SETTINGS = 'sprig.settings'
+const LESSONS = 'sprig.lessons'
 
 export interface Settings {
   /** The time from a key press to a new picture, in milliseconds. */
@@ -44,6 +45,25 @@ export function loadSettings(): Settings {
 }
 
 export const saveSettings = (s: Settings) => write(SETTINGS, JSON.stringify(s))
+
+/** The place of the user in the lessons. */
+export interface LessonState {
+  /** The id of the lesson that is open, or null. */
+  at: string | null
+  /** The ids of the lessons whose task is done. */
+  done: string[]
+}
+
+export function loadLessonState(): LessonState {
+  try {
+    const s = JSON.parse(read(LESSONS) ?? '{}')
+    return { at: typeof s.at === 'string' ? s.at : null, done: Array.isArray(s.done) ? s.done.filter((x: unknown) => typeof x === 'string') : [] }
+  } catch {
+    return { at: null, done: [] }
+  }
+}
+
+export const saveLessonState = (s: LessonState) => write(LESSONS, JSON.stringify(s))
 
 // ---- links ----
 // A link carries the program in the part after `#`. A browser does not send this
