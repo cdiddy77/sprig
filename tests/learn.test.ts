@@ -3,6 +3,8 @@ import { FUNCTION_NAMES } from '../src/core/eval'
 import { run } from '../src/core/run'
 import { HELP_FUNCTIONS, HELP_GROUPS, describeAt } from '../src/learn/help'
 import { LESSONS, stripComments } from '../src/learn/lessons'
+import { PARTS, hasPart, insertPart, partById } from '../src/learn/parts'
+import { readdirSync, readFileSync } from 'node:fs'
 
 describe('lessons', () => {
   it('have different ids', () => {
@@ -77,6 +79,22 @@ describe('help', () => {
     expect(at(rule.replace(' F ', ' §F '))).toBe('F(l)')
   })
 
+  it('explains a repeat block, its braces, and its counter', () => {
+    const rule = 'A(n) -> F repeat(n, i) { +(i * 10) { F . F . } [ F(i) ] } F'
+    expect(at(rule.replace('repeat', 're§peat'))).toBe('repeat(n) { … }')
+    expect(at(rule.replace(') {', ') §{'))).toBe('repeat(n) { … }')
+    expect(at(rule.replace('} F', '§} F'))).toBe('}')
+    expect(textAt(rule.replace('} F', '§} F'))).toContain('The end of a `repeat` block')
+    expect(textAt(rule.replace('{ F .', '§{ F .'))).toContain('Start a filled polygon')
+    expect(textAt(rule.replace('. }', '. §}'))).toContain('Close the polygon')
+    expect(textAt(rule.replace('(i *', '(§i *'))).toContain('The counter of a `repeat` block')
+    expect(textAt(rule.replace('n, i)', 'n, §i)'))).toContain('The counter of a `repeat` block')
+    expect(textAt(rule.replace('repeat(n', 'repeat(§n'))).toContain('Value 1 of the module `A`')
+    expect(textAt('axiom: { F . F §}')).toContain('Close the polygon')
+    expect(at('axiom: repeat(3) {\n  F §+ F\n}')).toBe('+(a)')
+    expect(at('axiom: repeat(3) {\n  F + F\n§}')).toBe('}')
+  })
+
   it('reads the cursor after a symbol', () => {
     expect(at('axiom: F +§ F')).toBe('+(a)')
     expect(at('axiom: F + F§')).toBe('F(l)')
@@ -129,5 +147,149 @@ describe('help', () => {
 
   it('gives help or null at each position of each lesson, and does not fail', () => {
     for (const lesson of LESSONS) for (let i = 0; i <= lesson.answer.length; i++) describeAt(lesson.answer, i)
+  })
+})
+
+describe('ready parts', () => {
+  const part = (id: string) => partById(id)!
+  const countOf = (text: string, re: RegExp) => text.match(re)?.length ?? 0
+  /** Inserts a part. The mark `§` in the source is the place of the cursor. */
+  const insertAt = (source: string, id: string) => {
+    const pos = Math.max(0, source.indexOf('§'))
+    return insertPart(source.replace('§', ''), pos, part(id))
+  }
+
+  for (const p of PARTS) {
+    describe(p.title, () => {
+      it('makes a program that runs from an empty program', () => {
+        const ins = insertPart('', 0, p)
+        const result = run(ins.text)
+        expect(result.diagnostics).toEqual([])
+        expect(result.scene!.prims.length).toBeGreaterThan(0)
+        expect(ins.text.slice(ins.from, ins.to)).toBe(p.call)
+        expect(hasPart(ins.text, p)).toBe(true)
+        expect(ins.note).toContain('in a new axiom')
+      })
+
+      it('does not add its code and its parameters two times', () => {
+        const once = insertPart('', 0, p)
+        const twice = insertPart(once.text, 0, p)
+        expect(run(twice.text).diagnostics).toEqual([])
+        expect(twice.text.length).toBe(once.text.length + p.call.length + 1)
+        expect(twice.text.slice(twice.from, twice.to)).toBe(p.call)
+        expect(twice.note).not.toContain('The code of')
+      })
+
+      it('grows fully with the steps that it gives', () => {
+        const text = insertPart('', 0, p).text
+        const steps = run(text).steps
+        expect(run(text.replace(/^steps \d+\n/, '') + '\nsteps 100').steps).toBe(steps)
+      })
+    })
+  }
+
+  it('works in each example, at the end of the axiom', () => {
+    for (const file of readdirSync('examples')) {
+      const source = readFileSync(`examples/${file}`, 'utf8')
+      for (const p of PARTS) {
+        const ins = insertPart(source, 0, p)
+        expect(run(ins.text).diagnostics, `${p.id} in ${file}`).toEqual([])
+        expect(ins.text.slice(ins.from, ins.to)).toBe(p.call)
+        expect(ins.note).toContain('at the end of the axiom')
+      }
+    }
+  })
+
+  it('has the same code as the example that shows the parts', () => {
+    const source = readFileSync('examples/part-flowers.sprig', 'utf8')
+    for (const id of ['spiral', 'stem', 'flower', 'leaf']) expect(source, id).toContain(part(id).code)
+    expect(run(source).diagnostics).toEqual([])
+  })
+
+  it('puts the module at the cursor in an axiom or in a rule', () => {
+    expect(insertAt('axiom: F§ F', 'stem').text.split('\n')[4]).toBe('axiom: F Stem(2, 0.06) F')
+    expect(insertAt('axiom: A\nA -> F §[ +A ] A', 'stem').text).toContain('A -> F Stem(2, 0.06) [ +A ] A')
+    expect(insertAt('axiom: A\nA -> F [ +A ]§', 'stem').text).toContain('A -> F [ +A ] Stem(2, 0.06)\n')
+    expect(insertAt('axiom: A\nA ->\n  F\n  [ +A ] §\n', 'stem').text).toContain('  [ +A ] Stem(2, 0.06)\n')
+    expect(insertAt('axiom: A\nA -> F A', 'stem').note).toContain('at the end of the axiom')
+  })
+
+  it('does not put the module in the middle of another module', () => {
+    expect(insertAt('axiom: Bra§nch(1, 2) F\nBranch(a, b) -> F', 'stem').text).toContain('axiom: Branch(1, 2) Stem(2, 0.06) F')
+    expect(insertAt('axiom: F§(2) F', 'stem').text).toContain('axiom: F(2) Stem(2, 0.06) F')
+    expect(insertAt('axiom: +§(20) F', 'stem').text).toContain('axiom: +(20) Stem(2, 0.06) F')
+  })
+
+  it('uses the end of the axiom when the cursor is not in a module string', () => {
+    const cases = [
+      'axiom: F F\nA -> F(1 +§ 2)',
+      'axiom: F F\nA(n) : n §> 0 -> F',
+      'axiom: F F\n§A -> F',
+      'axiom: F F\nA -> F\n§\n',
+      'axiom: F F\nA ->\n  | 2§: F\n  | 1: F F',
+      'par§am x = 2\naxiom: F F',
+    ]
+    for (const source of cases) {
+      const ins = insertAt(source, 'stem')
+      expect(ins.text, source).toContain('axiom: F F Stem(2, 0.06)')
+      expect(ins.note).toContain('at the end of the axiom')
+      expect(ins.text.slice(ins.from, ins.to)).toBe('Stem(2, 0.06)')
+      expect(run(ins.text).diagnostics).toEqual([])
+    }
+  })
+
+  it('puts the module before a comment at the end of the line', () => {
+    const ins = insertAt('axiom: F F   // a comment§\nA -> F', 'stem')
+    expect(ins.text).toContain('axiom: F F Stem(2, 0.06)   // a comment\n')
+    expect(ins.text.slice(ins.from, ins.to)).toBe('Stem(2, 0.06)')
+  })
+
+  it('finds the end of an axiom that has more than one line', () => {
+    expect(insertAt('axiom: F\n  [ +F ]\n  F\n\nA -> F', 'stem').text).toContain('axiom: F\n  [ +F ]\n  F Stem(2, 0.06)\n\nA -> F')
+  })
+
+  it('puts the parameters after the other parameters, and uses a parameter that is there', () => {
+    const ins = insertAt('seed 4\nparam bend = 30 in 0..60 "My bend"\nparam x = 1\n\naxiom: F§\n', 'stem')
+    expect(ins.text).toContain('param x = 1\nparam parts = 5 in 1..12 step 1 "Parts in a stem"\nparam bark = #a08363 "Stem color"\n\naxiom: F Stem(2, 0.06)\n')
+    expect(countOf(ins.text, /^param bend\b/gm)).toBe(1)
+    expect(ins.text.slice(ins.from, ins.to)).toBe('Stem(2, 0.06)')
+    expect(run(ins.text).diagnostics).toEqual([])
+  })
+
+  it('puts the parameters before the axiom when the program has no parameters', () => {
+    const ins = insertAt('sprig 0.1\naxiom: F§\nF -> F F', 'whorl')
+    expect(ins.text.startsWith('sprig 0.1\nparam green = #7fb069 "Leaf color"\nparam open = 55 in 0..120 "Leaf angle"\n\naxiom: F Whorl(5, 0.6)\nF -> F F\n\n// @Leaf')).toBe(true)
+    expect(ins.text.slice(ins.from, ins.to)).toBe('Whorl(5, 0.6)')
+  })
+
+  it('keeps the place of the module when the parameters are below the axiom', () => {
+    const ins = insertAt('axiom: F§\nparam x = 1\nF -> F(x)', 'stem')
+    expect(ins.text.slice(ins.from, ins.to)).toBe('Stem(2, 0.06)')
+    expect(ins.text).toContain('param x = 1\nparam parts')
+    expect(run(ins.text).diagnostics).toEqual([])
+  })
+
+  it('adds the parts that a part needs, one time', () => {
+    const tree = insertPart('', 0, part('tree'))
+    for (const id of ['stem', 'leaf', 'whorl', 'tree']) expect(hasPart(tree.text, part(id))).toBe(true)
+    const more = insertPart(tree.text, 0, part('whorl'))
+    expect(countOf(more.text, /^Whorl\(n, s\) ->/gm)).toBe(1)
+    expect(countOf(more.text, /^shape Leaf/gm)).toBe(1)
+  })
+
+  it('adds a `steps` line only when the program has none, and tells the user when the value is small', () => {
+    expect(insertPart('', 0, part('tree')).text.startsWith('steps 24\n')).toBe(true)
+    expect(insertPart('', 0, part('stem')).text).not.toContain('steps')
+    const small = insertPart('steps 5\naxiom: F', 0, part('tree'))
+    expect(countOf(small.text, /^steps/gm)).toBe(1)
+    expect(small.note).toContain('`steps 12` or more')
+    expect(insertPart('steps 40\naxiom: F', 0, part('tree')).note).not.toContain('or more')
+  })
+
+  it('does not see a rule in a comment as the code of a part', () => {
+    expect(hasPart('// Stem(l, w) -> F\naxiom: F', part('stem'))).toBe(false)
+    expect(hasPart('axiom: F\n  Stem(l, w) : l > 0 -> F', part('stem'))).toBe(true)
+    expect(hasPart('axiom: Stem(1, 2)', part('stem'))).toBe(false)
+    expect(hasPart('shape Leaf(s) = ellipse(length: s, width: s)', part('leaf'))).toBe(true)
   })
 })

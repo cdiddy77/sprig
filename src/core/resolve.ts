@@ -2,7 +2,7 @@
 
 import { type Color, type RGBA, isColor, parseHex, rgbaToHex, toRgba } from './color'
 import { CONSTANTS, type Env, type Palette, type Value, evalColor, evalExpr, evalNumber, functionArity, typeName } from './eval'
-import { SprigError, type Expr, type ModuleExpr, type Production, type Program } from './lang/ast'
+import { SprigError, isRepeat, type Expr, type Item, type Production, type Program } from './lang/ast'
 
 export type ParamValue = number | string | boolean
 
@@ -178,8 +178,13 @@ export function check(program: Program): { errors: SprigError[]; usesTime: boole
         break
     }
   }
-  const mods = (list: ModuleExpr[], scope: string[]): void => {
+  const mods = (list: Item[], scope: string[]): void => {
     for (const m of list) {
+      if (isRepeat(m)) {
+        expr(m.count, scope)
+        mods(m.body, m.index ? [...scope, m.index] : scope)
+        continue
+      }
       m.args.forEach((a) => expr(a, scope))
       if (m.name[0] === '@') {
         const shape = program.shapes.get(m.name.slice(1))

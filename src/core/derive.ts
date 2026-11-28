@@ -1,9 +1,9 @@
 // The derive stage. It rewrites the module string, one step at a time.
 
 import { isColor } from './color'
-import { type Env, type Value, evalExpr } from './eval'
+import { type Env, type Value, evalExpr, evalNumber } from './eval'
 import { hash4, hashCombine, unit } from './hash'
-import { SprigError, type ModuleExpr, type Production } from './lang/ast'
+import { SprigError, isRepeat, type Item, type ModuleExpr, type Production } from './lang/ast'
 import { makeEnv, type Resolved } from './resolve'
 
 export interface Mod {
@@ -53,11 +53,13 @@ export interface DeriveState {
 
 const AXIOM_KEY = 0x5eed
 const CHOICE_SITE = 0x51ed
+const MAX_MODULES = 500_000
 
 export function deriveStart(r: Resolved): DeriveState {
   const axiom = r.program.axiom ?? []
   const env = makeEnv(r)
-  const mods = axiom.map((m, j) => instantiate(m, env, hashCombine(AXIOM_KEY, j), 0))
+  const mods: Mod[] = []
+  expand(axiom, env, AXIOM_KEY, 0, mods, MAX_MODULES)
   return { r, env, mods, step: 0, done: mods.length === 0 }
 }
 
@@ -65,7 +67,7 @@ export function deriveStart(r: Resolved): DeriveState {
 export function deriveAdvance(st: DeriveState, toStep: number, opts: DeriveOptions = {}): void {
   const { r, env } = st
   const limit = Math.min(r.steps, toStep)
-  const maxModules = opts.maxModules ?? 500_000
+  const maxModules = opts.maxModules ?? MAX_MODULES
   const first = r.program.axiom?.[0]
   while (!st.done && st.step < limit) {
     if (opts.deadline && Date.now() > opts.deadline) throw tooSlow(first)
@@ -86,7 +88,7 @@ export function deriveAdvance(st: DeriveState, toStep: number, opts: DeriveOptio
       const succ = p.alts[altIndex].mods
       const base = hashCombine(hashCombine(m.id, p.key), altIndex)
       const start = next.length
-      for (let j = 0; j < succ.length; j++) next.push(instantiate(succ[j], env, hashCombine(base, j), step))
+      expand(succ, env, base, step, next, maxModules)
       linkGrowth(m, next, start)
       if (next.length > maxModules) {
         throw new SprigError(
@@ -155,7 +157,7 @@ function linkGrowth(parent: Mod, next: Mod[], start: number): void {
   }
 }
 
-function tooSlow(at: ModuleExpr | undefined): SprigError {
+function tooSlow(at: Item | undefined): SprigError {
   return new SprigError('The program took too long, and sprig stopped it. Make `steps` smaller.', at?.span ?? { from: 0, to: 0 })
 }
 
@@ -187,6 +189,43 @@ function choose(p: Production, m: Mod, env: Env, seed: number): number {
     if (x < 0) return i
   }
   return weights.length - 1
+}
+
+/**
+ * Adds the modules of a module string to `out`. A `repeat` block adds its body
+ * the given number of times. Each turn of the block has its own random values.
+ */
+function expand(items: Item[], env: Env, base: number, birth: number, out: Mod[], maxModules: number): void {
+  for (let j = 0; j < items.length; j++) {
+    const it = items[j]
+    const id = hashCombine(base, j)
+    if (!isRepeat(it)) {
+      out.push(instantiate(it, env, id, birth))
+      continue
+    }
+    // A count such as 2.7 gives 2 turns. A count below 1 gives no turns.
+    const n = Math.floor(evalNumber(it.count, env, 'The number of times') + 1e-9)
+    const tooMany = () =>
+      new SprigError(`This \`repeat\` block makes more than ${maxModules.toLocaleString('en-US')} modules. Make the number of times smaller.`, {
+        from: it.span.from,
+        to: it.span.from + 6,
+      })
+    if (n > maxModules) throw tooMany()
+    const { names, values, moduleId } = env
+    for (let i = 0; i < n; i++) {
+      // The random functions use `moduleId`. This change gives different values to each turn.
+      env.moduleId = hashCombine(moduleId, i + 1)
+      if (it.index) {
+        env.names = [...names, it.index]
+        env.values = [...values, i]
+      }
+      expand(it.body, env, hashCombine(id, i), birth, out, maxModules)
+      if (out.length > maxModules) throw tooMany()
+    }
+    env.names = names
+    env.values = values
+    env.moduleId = moduleId
+  }
 }
 
 function instantiate(m: ModuleExpr, env: Env, id: number, birth: number): Mod {

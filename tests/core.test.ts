@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { fromRgb, mixColor, parseHex, rgbaToHex, toRgba } from '../src/core/color'
 import { modsToString } from '../src/core/derive'
+import type { ModuleExpr } from '../src/core/lang/ast'
 import { parse } from '../src/core/lang/parser'
 import { clearCaches, deriveSource, run } from '../src/core/run'
 import { sceneHash } from '../src/core/scene'
@@ -18,7 +19,7 @@ describe('parser', () => {
     const { program, diagnostics } = parse('axiom: FF+[+F]-Bud Bud2(1, 2)f')
     expect(diagnostics).toEqual([])
     expect(program.axiom!.map((m) => m.name)).toEqual(['F', 'F', '+', '[', '+', 'F', ']', '-', 'Bud', 'Bud2', 'f'])
-    expect(program.axiom![9].args.length).toBe(2)
+    expect((program.axiom![9] as ModuleExpr).args.length).toBe(2)
   })
 
   it('reads `//` as a comment only at the start of a line or after a space', () => {
@@ -268,5 +269,95 @@ describe('growth camera', () => {
       last = height(p)
     }
     expect(height(0.08)).toBeGreaterThan(0.3)
+  })
+})
+
+describe('repeat', () => {
+  const errors = (src: string) => run(src).diagnostics.map((d) => d.message)
+
+  it('puts the body in the string the given number of times', () => {
+    expect(derived('axiom: A repeat(3) { F + } B')).toBe('AF+F+F+B')
+    expect(derived('axiom: repeat(0) { F } B')).toBe('B')
+    expect(derived('axiom: repeat(-2) { F } B')).toBe('B')
+    expect(derived('axiom: repeat(2.7) { F }')).toBe('FF')
+  })
+
+  it('works in a rule, with the values of the rule and the parameters', () => {
+    const src = 'param parts = 4\nsteps 1\naxiom: Stem(2)\nStem(l) -> repeat(parts) { F(l / parts) }'
+    expect(derived(src)).toBe('F(0.5)F(0.5)F(0.5)F(0.5)')
+    expect(derived(src, { overrides: { parts: 2 } })).toBe('F(1)F(1)')
+  })
+
+  it('gives the counter to the body', () => {
+    expect(derived('axiom: repeat(3, i) { F(i) }')).toBe('F(0)F(1)F(2)')
+    expect(derived('steps 1\naxiom: A(10)\nA(x) -> repeat(2, i) { F(x + i) }')).toBe('F(10)F(11)')
+  })
+
+  it('nests, and the inner block can use the two counters', () => {
+    expect(derived('axiom: repeat(2, i) { repeat(2, k) { F(i * 10 + k) } + }')).toBe('F(0)F(1)+F(10)F(11)+')
+  })
+
+  it('can continue on more than one line, with branches', () => {
+    const src = 'steps 1\naxiom: A\nA -> F repeat(2) {\n  [ +F ]\n  /(90)\n}\n  F'
+    expect(derived(src)).toBe('F[+F]/(90)[+F]/(90)F')
+  })
+
+  it('keeps the polygon symbols `{` and `}` in the body', () => {
+    expect(derived('axiom: repeat(2) { { F . + F . } }')).toBe('{F.+F.}{F.+F.}')
+  })
+
+  it('applies the rules to the modules that it makes', () => {
+    expect(derived('steps 2\naxiom: A\nA -> repeat(2) { B }\nB -> F')).toBe('FF')
+  })
+
+  it('gives different random values to each turn', () => {
+    const turns = deriveSource('seed 3\naxiom: repeat(6) { +(0 ~ 30) }').map((m) => m.args[0] as number)
+    expect(new Set(turns).size).toBe(6)
+    for (const a of turns) expect(Math.abs(a)).toBeLessThanOrEqual(30)
+  })
+
+  it('keeps the random values of the first turns when the count changes', () => {
+    const src = 'param n = 3\nseed 5\nsteps 1\naxiom: A\nA -> repeat(n) { +(0 ~ 30) F }'
+    const three = derived(src)
+    const five = derived(src, { overrides: { n: 5 } })
+    expect(five.startsWith(three)).toBe(true)
+    expect(derived(src)).toBe(three)
+    expect(derived(src, { seed: 6 })).not.toBe(three)
+  })
+
+  it('does not change the random values of a program that has no repeat block', () => {
+    // These values are from version 0.1. A change here changes the pictures of all programs.
+    expect(derived('seed 2\nsteps 2\naxiom: A\nA -> +(0 ~ 30) F A')).toBe(derived('seed 2\nsteps 2\naxiom: A\nA -> +(0 ~ 30) F A repeat(0) { F }'))
+  })
+
+  it('gives an error for a block that is not complete', () => {
+    expect(errors('axiom: repeat(3) { F\nsteps 2')[0]).toMatch(/no closing `}`/)
+    expect(errors('axiom: repeat(3) { F')[0]).toMatch(/no closing `}`/)
+    expect(errors('axiom: repeat { F }')[0]).toMatch(/number of times/)
+    expect(errors('axiom: repeat(3) F')[0]).toMatch(/Expected `{`/)
+  })
+
+  it('gives an error for a bad name or a bad count', () => {
+    expect(errors('axiom: A(1)\nA(i) -> repeat(2, i) { F }')[0]).toMatch(/already in use/)
+    expect(errors('axiom: repeat(2, i) { repeat(2, i) { F } }')[0]).toMatch(/already in use/)
+    expect(errors('axiom: repeat(2, time) { F }')[0]).toMatch(/built-in/)
+    expect(errors('param repeat = 3\naxiom: F')[0]).toMatch(/keyword/)
+    expect(errors('axiom: repeat(n) { F }')[0]).toMatch(/`n` is not defined/)
+    expect(errors('axiom: repeat(2, i) { F } F(i)')[0]).toMatch(/`i` is not defined/)
+    expect(errors('axiom: repeat(#ff0000) { F }')[0]).toMatch(/must be a number/)
+  })
+
+  it('stops a block that makes too many modules', () => {
+    expect(errors('axiom: repeat(1000000000) { F }')[0]).toMatch(/more than/)
+    expect(errors('axiom: repeat(1000) { repeat(1000) { F } }')[0]).toMatch(/more than/)
+  })
+
+  it('finds `time` in a block', () => {
+    expect(run('axiom: repeat(2) { +(time) F }').usesTime).toBe(true)
+  })
+
+  it('lets a rule continue after a block, and has alternatives after a block', () => {
+    const src = 'seed 1\nsteps 1\naxiom: A\nA ->\n  | 1: repeat(2) { F }\n  | 0: repeat(3) { + }'
+    expect(derived(src)).toBe('FF')
   })
 })

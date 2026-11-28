@@ -12,9 +12,10 @@ import { toSvg } from '../render/svg'
 import type { Request, Response } from '../worker/protocol'
 import { describeAt } from '../learn/help'
 import { LESSONS, stripComments } from '../learn/lessons'
+import { insertPart } from '../learn/parts'
 import { createEditor, type Origin } from './editor'
 import { exportFrames, exportVideo, type AnimationPlan } from './export'
-import { LessonPanel, fillReference, showHint } from './learn'
+import { LessonPanel, fillReference, inline, makeParts, showHint } from './learn'
 import { Panel, type Phase } from './panel'
 import { Runner } from './runner'
 import { SeedSheet } from './seeds'
@@ -124,6 +125,15 @@ async function main(): Promise<void> {
   showHint(hint, null)
   fillReference(reference)
   $('hint-all').onclick = () => reference.showModal()
+  const openParts = makeParts($<HTMLDialogElement>('parts'), (part) => {
+    const ins = insertPart(editor.getDoc(), editor.getCursor(), part)
+    replaceAll(ins.text)
+    editor.select(ins.from, ins.to)
+    // On a phone, the focus opens the keyboard, and the keyboard hides the picture.
+    if (!phone.matches) editor.focus()
+    toast(ins.note)
+  })
+  $('part-add').onclick = openParts
   const viewport = new Viewport($<HTMLCanvasElement>('canvas'), (moved) => ($('fit').hidden = !moved))
   const panel = new Panel($('controls'), { onParam, onSeed })
   const sheet = new SeedSheet($('seeds'), onSeed, () => requestSheet())
@@ -517,10 +527,10 @@ async function main(): Promise<void> {
 
   function toast(message: string): void {
     const box = $('toast')
-    box.textContent = message
+    box.replaceChildren(...inline(message))
     box.hidden = false
     clearTimeout(toastTimer)
-    toastTimer = window.setTimeout(() => (box.hidden = true), 2600)
+    toastTimer = window.setTimeout(() => (box.hidden = true), Math.max(2600, message.length * 60))
   }
 
   $('share').onclick = async () => {
@@ -553,6 +563,8 @@ async function main(): Promise<void> {
       download('plant.sprig', editor.getDoc())
     } else if (act === 'lessons') {
       resumeLessons()
+    } else if (act === 'parts') {
+      openParts()
     } else if (act === 'reference') {
       reference.showModal()
     }

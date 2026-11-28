@@ -10,8 +10,10 @@ import {
   type CallExpr,
   type Diagnostic,
   type Expr,
+  type Item,
   type ModuleExpr,
   type Program,
+  type RepeatExpr,
   type Span,
 } from './ast'
 
@@ -30,6 +32,8 @@ export const KEYWORDS = [
   'shape',
 ]
 const KEYWORD_SET = new Set(KEYWORDS)
+/** The words that have a meaning in a module string. A value cannot have these names. */
+export const BLOCK_WORDS = ['repeat']
 const RANDOM_FUNCTIONS = new Set(['rand', 'gauss', 'pick', 'vary'])
 /** Built-in values. A program cannot give these names to its own values. */
 const RESERVED = new Set(['time', 'pi', 'golden'])
@@ -102,6 +106,8 @@ class Parser {
   private siteN = 0
   private prodCount = new Map<string, number>()
   private globalNames = new Set<string>()
+  /** The local names at this place: the values of the rule, and the counters of the `repeat` blocks. */
+  private locals: string[] = []
 
   constructor(readonly src: string) {}
 
@@ -362,6 +368,7 @@ class Parser {
       case 'axiom': {
         this.eatOp(':')
         this.setSite('axiom')
+        this.locals = []
         if (prog.axiom) throw new SprigError('A program can have only one axiom.', { from, to: from + word.length })
         prog.axiom = this.moduleString()
         return
@@ -373,7 +380,7 @@ class Parser {
 
   private declName(): string {
     const t = this.expectIdent()
-    if (KEYWORD_SET.has(t.text)) throw new SprigError(`\`${t.text}\` is a keyword. Use a different name.`, t)
+    if (KEYWORD_SET.has(t.text) || BLOCK_WORDS.includes(t.text)) throw new SprigError(`\`${t.text}\` is a keyword. Use a different name.`, t)
     if (RESERVED.has(t.text)) throw new SprigError(`\`${t.text}\` is a built-in value. Use a different name.`, t)
     if (this.globalNames.has(t.text)) throw new SprigError(`The name \`${t.text}\` is already in use.`, t)
     this.globalNames.add(t.text)
@@ -444,6 +451,7 @@ class Parser {
       name = this.readName('a module name').text
     }
     const formals = this.formals()
+    this.locals = [...formals]
     const n = this.prodCount.get(name) ?? 0
     this.prodCount.set(name, n + 1)
     const key = hashCombine(hashString(name), n)
@@ -501,8 +509,8 @@ class Parser {
 
   // ---- module strings ----
 
-  private moduleString(): ModuleExpr[] {
-    const out: ModuleExpr[] = []
+  private moduleString(): Item[] {
+    const out: Item[] = []
     const s = this.src
     for (;;) {
       this.ws(false)
@@ -519,9 +527,73 @@ class Parser {
         continue
       }
       if (c === '|' && this.peekAltHeader()) break
-      out.push(this.module())
+      out.push(this.item())
     }
     return out
+  }
+
+  private item(): Item {
+    const s = this.src
+    if (s.startsWith('repeat', this.pos) && !/[A-Za-z0-9_]/.test(s[this.pos + 6] ?? '')) return this.repeat()
+    return this.module()
+  }
+
+  /** Reads `repeat(n) { … }` or `repeat(n, i) { … }`. */
+  private repeat(): RepeatExpr {
+    const s = this.src
+    const from = this.pos
+    const word: Span = { from, to: from + 6 }
+    this.pos += 6
+    this.ws(false)
+    if (s[this.pos] !== '(') throw new SprigError('Expected a number of times after `repeat`, for example `repeat(3) { F + }`.', word)
+    this.pos++
+    this.depth++
+    const count = this.expr()
+    let index: string | null = null
+    if (this.eatOp(',')) {
+      const t = this.expectIdent('a name for the counter, for example `repeat(3, i)`')
+      if (KEYWORD_SET.has(t.text) || BLOCK_WORDS.includes(t.text)) throw new SprigError(`\`${t.text}\` is a keyword. Use a different name.`, t)
+      if (RESERVED.has(t.text)) throw new SprigError(`\`${t.text}\` is a built-in value. Use a different name.`, t)
+      if (this.locals.includes(t.text)) throw new SprigError(`The name \`${t.text}\` is already in use here. Use a different name for the counter.`, t)
+      index = t.text
+    }
+    this.expectOp(')')
+    this.depth--
+    this.ws(false)
+    if (s[this.pos] !== '{') throw new SprigError('Expected `{` after `repeat(…)`, for example `repeat(3) { F + }`.', { from, to: this.pos })
+    this.pos++
+    const head: Span = { from, to: this.pos }
+    if (index) this.locals.push(index)
+    const body = this.block(head)
+    if (index) this.locals.pop()
+    return { name: 'repeat', count, index, body, span: { from, to: this.pos } }
+  }
+
+  /** Reads the body of a `repeat` block, to its closing `}`. `head` is the place of the start of the block. */
+  private block(head: Span): Item[] {
+    const out: Item[] = []
+    const s = this.src
+    const open = new SprigError('This `repeat` block has no closing `}`.', head)
+    // The number of polygons (`{ . }`) that are open in the body. Their `}` does not close the block.
+    let polygons = 0
+    for (;;) {
+      this.ws(false)
+      if (this.pos >= s.length) throw open
+      const c = s[this.pos]
+      if (c === '\n') {
+        this.ws(true)
+        if (this.pos >= s.length || this.isStatementStart(this.pos)) throw open
+        continue
+      }
+      if (c === '}' && polygons === 0) {
+        this.pos++
+        return out
+      }
+      const it = this.item()
+      if (it.name === '{') polygons++
+      else if (it.name === '}') polygons--
+      out.push(it)
+    }
   }
 
   private module(): ModuleExpr {

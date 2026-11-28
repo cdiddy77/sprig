@@ -50,6 +50,24 @@ export interface ModuleExpr {
   span: Span
 }
 
+/**
+ * `repeat(n) { … }` in the axiom or in a successor. It puts the modules of its
+ * body in the string `n` times. `repeat(n, i) { … }` also gives the body a
+ * counter with the name `i`. The counter goes from 0 to `n - 1`.
+ */
+export interface RepeatExpr {
+  name: 'repeat'
+  count: Expr
+  index: string | null
+  body: Item[]
+  span: Span
+}
+
+/** One item of a module string. */
+export type Item = ModuleExpr | RepeatExpr
+
+export const isRepeat = (it: Item): it is RepeatExpr => 'body' in it
+
 export interface ParamDecl {
   kind: 'param'
   name: string
@@ -79,7 +97,7 @@ export type Decl = ParamDecl | ConstDecl | PaletteDecl
 
 export interface Alt {
   weight: Expr | null
-  mods: ModuleExpr[]
+  mods: Item[]
 }
 
 export interface Production {
@@ -111,7 +129,7 @@ export interface Program {
   background: Expr[]
   decls: Decl[]
   looks: { name: string; value: Expr; span: Span }[]
-  axiom: ModuleExpr[] | null
+  axiom: Item[] | null
   productions: Production[]
   shapes: Map<string, ShapeDecl>
 }

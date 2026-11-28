@@ -2,6 +2,7 @@
 // This module has no DOM code, so the tests can run each lesson.
 
 import type { RunResult } from '../core/run'
+import { insertPart, partById } from './parts'
 
 export interface Lesson {
   id: string
@@ -119,6 +120,30 @@ ${leafShape('vary(mix(darken(green, 0.14), lighten(green, 0.1), u), 0.05, 0.02, 
 `
 
 // ---- the lessons ----
+
+// ---- the last lessons: shorter ways to write a plant ----
+
+const repeatStem = (size: string) => `${head(16, 'Repeat.')}
+seed 1
+param parts = 6 in 1..12 step 1 "Parts"
+param bend = 15 in 0..40 "Bend"
+param green = #7fb069 "Leaf color"
+
+axiom: Stem(2.4)
+
+// The block makes one part of the stem, with two leaves. It does this \`parts\` times.
+// i counts the parts: 0, 1, 2, …
+Stem(l) -> repeat(parts, i) {
+  !(0.05) F(l / parts) +(0 ~ bend)
+  [ +(60) @Leaf(${size}) ]
+  [ -(60) @Leaf(${size}) ]
+}
+
+shape Leaf(s) = petal(length: s, width: s * 0.42, tip: 0.9)
+  fill mix(darken(green, 0.14), lighten(green, 0.1), u)
+`
+
+const PARTS_START = insertPart(`${head(17, 'Ready parts.')}\nseed 2\n`, 0, partById('stem')!).text
 
 export const LESSONS: Lesson[] = [
   {
@@ -348,9 +373,42 @@ export const LESSONS: Lesson[] = [
       'Use a counter to give each level a different phase. Then the branches do not all move together.',
     ],
     task: 'Add wind. In the first rule, change `+(0 ~ bend)` to `+((0 ~ bend) + 3 * sin(time * 80 + n * 60))`. Then push the play button.',
-    done: 'You know the main ideas of sprig now. The Wild tree example uses all of them. Open it from the Examples menu and change it. The Menu has a list of all symbols and functions.',
+    done: 'You know the main ideas of sprig now. The Wild tree example uses all of them. The last two lessons show two shorter ways to write a plant.',
     start: fullTree(15, 'Motion.', '0 ~ bend'),
     answer: fullTree(15, 'Motion.', '(0 ~ bend) + 3 * sin(time * 80 + n * 60)'),
     check: (_code, result) => result.usesTime,
+  },
+  {
+    id: 'repeat',
+    title: 'Repeat',
+    text: [
+      'In lesson 6, a rule with a counter made a stem in parts. A `repeat` block does the same work in one line.',
+      '`repeat(n) { … }` puts the modules between `{` and `}` in the string `n` times. Each time gets different random values. Thus each part of this stem has a different bend.',
+      '`repeat(n, i) { … }` also gives a counter to the block. `i` is 0 the first time, then 1, and so on to `n - 1`. You can use `i` in each value in the block.',
+      'There is one difference. A rule with a counter adds one part in each growth step. A `repeat` block makes all its parts in one step.',
+    ],
+    task: 'Make the leaves smaller toward the tip of the stem. Change each `@Leaf(0.4)` to `@Leaf(0.5 - 0.04 * i)`.',
+    done: 'The counter can change a width or an angle too, for example `!(0.07 - 0.005 * i)`. A block can be in a block: use a second block for a ring of leaves on each part.',
+    start: repeatStem('0.4'),
+    answer: repeatStem('0.5 - 0.04 * i'),
+    check: (code) => /@Leaf\((?:[^()]|\([^()]*\))*\bi\b/.test(code),
+  },
+  {
+    id: 'parts',
+    title: 'Ready parts',
+    text: [
+      'You do not need to write each rule. The `+ Part` button below the code has ready parts: a stem, a leaf, a ring of leaves, a spiral, a frond, a flower, and a tree.',
+      'When you select a part, sprig writes three things into the program:',
+      '- the module of the part, at the cursor',
+      '- the parameters of the part, with the other `param` lines',
+      '- the rule of the part, at the end of the program',
+      'The `Stem` rule in this program is a ready part. A part is plain code. You can read its rule and change it.',
+      'A module starts where the module before it ends. Thus a flower after a stem is at the tip of the stem.',
+    ],
+    task: 'Put the cursor at the end of the `axiom` line. Then push `+ Part` and select Flower.',
+    done: 'Move the new sliders. Then try the Spiral part between the stem and the flower. Or delete all the code, and select Tree. This is the last lesson.',
+    start: PARTS_START,
+    answer: insertPart(PARTS_START, 0, partById('flower')!).text,
+    check: (code) => /Flower\s*\(/.test(axiomOf(code)) && /^\s*Flower\s*\([^)]*\)\s*->/m.test(code),
   },
 ]

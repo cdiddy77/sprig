@@ -30,6 +30,7 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Code.** Edit the program. The picture updates a short time after you stop.
 - **Errors.** An error shows in the code and above the picture. The last good picture stays on the screen, dimmed.
 - **Sliders.** Each `param` line in the code makes a control. When you move a control, it writes the new value into the code. One slider drag is one undo step.
+- **Parts.** The **+ Part** button below the code puts a ready part in the program, for example a stem, a flower, or a full tree. See *Ready parts*.
 - **Seed.** The seed sets all random values. Use the arrows or **New** to change it. The seed sheet shows nine other seeds. Click a small picture to use its seed.
 - **Growth.** The play button below the picture shows the plant as it grows. Drag the slider to see a moment of the growth. The loop button repeats the growth. The speed menu changes the speed.
 - **Picture.** Drag to move the picture. Use the wheel or two fingers to zoom. Double-click or select **Fit** to see the full plant.
@@ -59,7 +60,7 @@ A frame depends only on the program, the parameters, the seed, the growth time, 
 
 ## Learn the language
 
-**Lessons.** Select **Learn** in the top bar. There are 15 lessons. Each lesson has a small program, a short text, and one task. You change the code, and the app tells you when the task is done.
+**Lessons.** Select **Learn** in the top bar. There are 17 lessons. Each lesson has a small program, a short text, and one task. You change the code, and the app tells you when the task is done.
 
 ![A lesson in the sprig app](docs/lesson.png)
 
@@ -70,6 +71,7 @@ A frame depends only on the program, the parameters, the seed, the growth time, 
 | 7 and 8 | Parameters with sliders, and random values in a range. |
 | 9 to 11 | A tree: branches in parts, forks, turns in space, and smaller branches at each level. |
 | 12 to 15 | Leaves, color, rules with alternatives, and motion. |
+| 16 and 17 | Two shorter ways to write a plant: a `repeat` block, and the ready parts. |
 
 - **Start again** puts the start program of the lesson in the editor.
 - **Show the answer** puts a program that does the task in the editor.
@@ -80,9 +82,39 @@ A frame depends only on the program, the parameters, the seed, the growth time, 
 
 **All symbols.** Select **?** below the editor, or *Symbols and functions* in the menu. This list has each turtle symbol, statement, operator, and function.
 
+## Ready parts
+
+You do not need to write each rule. Select **+ Part** below the editor, or *Ready parts* in the menu.
+
+![The list of ready parts](docs/parts.png)
+
+| Part | What it makes |
+|---|---|
+| Stem | A stem in parts. Each part bends by a random angle in a range that a slider sets. |
+| Leaf | One leaf shape. |
+| Whorl | A ring of leaves around one point of the stem. |
+| Spiral | A stem with leaves in a spiral. |
+| Frond | A fern leaf: a curved stem with pairs of narrow leaves. |
+| Flower | A flower with two rings of petals. |
+| Tree | A stem that divides again and again, with leaves at its tips. |
+
+When you select a part, sprig writes three things into the program:
+
+1. The module of the part, for example `Stem(2, 0.06)`. It goes at the cursor. If the cursor is not in the axiom or on the right side of a rule, it goes at the end of the axiom.
+2. The parameters of the part, with the other `param` lines. The Controls panel shows their sliders at once.
+3. The rule of the part, with comments, at the end of the program.
+
+- A part is plain code. Read its rule, and change it.
+- sprig does not add a rule or a parameter that the program already has. Thus you can use a part many times.
+- A module starts where the module before it ends. Thus `Stem(2, 0.06) Flower(8, 0.5)` puts a flower at the tip of a stem.
+- One undo step removes a part.
+- In an empty program, the Tree part makes a full tree with eight sliders.
+
 ## Learn from the examples
 
-The **Examples** menu has programs with comments. Two good ones to start with:
+The **Examples** menu has programs with comments. Three good ones to start with:
+
+- **Flowers from parts.** The ready parts made each rule of this program: a spiral of leaves, a stem, and a flower. A `repeat` block in the axiom makes the stalks.
 
 - **Wild tree.** Three rules make a tree. Each branch has some parts, and each part bends by a random angle. The comments explain each rule. The **Wind** control makes the branches move.
 - **Bromeliad flower spike.** One color parameter makes each palette, so the color controls change the full plant. The **Sway** control makes the spike move.
@@ -154,6 +186,31 @@ B ->
   | 3: F [ -(20 ~ 5) F ]
   | 1: F
 ```
+
+### Repeat blocks
+
+`repeat(n) { … }` puts the modules between `{` and `}` in the string `n` times. You can use it in the axiom and on the right side of a rule. It replaces a rule with a counter for many plant parts.
+
+```
+param parts = 5 in 1..12 step 1
+param bend = 12 in 0..45
+
+// A stem in parts. Each part bends by a random angle from -bend to +bend.
+Stem(l, w) -> repeat(parts) { !(w) F(l / parts) +(0 ~ bend) &(0 ~ bend) }
+
+// A ring of n leaves.
+Whorl(n, s) -> repeat(n) { [ &(55) @Leaf(s) ] /(360 / n) }
+
+// A spiral of n leaves. i counts the leaves: 0, 1, 2, …
+Spiral(n, l, s) -> repeat(n, i) { F(l / n) /(golden) [ &(55) @Leaf(s * (1 - 0.6 * i / n)) ] }
+```
+
+- Each time gets different random values. When `n` changes, the first parts keep their values.
+- `repeat(n, i) { … }` gives a counter to the block. `i` is 0 the first time, and `n - 1` the last time.
+- A block can be in a block, and it can continue on more than one line.
+- `n` can be a value with a fraction. `repeat(2.7)` makes 2 copies. A value below 1 makes none.
+- A block makes all its modules in one growth step. A rule with a counter adds one part in each step, so use that type of rule when you want to see the parts grow one after the other.
+- In a block, `{` and `}` are also the polygon symbols. sprig matches each `}` with the last `{` that is open.
 
 ### Turtle symbols
 
@@ -251,10 +308,10 @@ src/core/      the language and the generation. Pure TypeScript, no browser code
   run.ts       the full pipeline
 src/render/    the canvas renderer and the SVG renderer
 src/worker/    the Web Worker that runs the core
-src/learn/     the lessons and the help texts. No browser code.
-src/app/       the editor, the panel, the picture, the timeline, the seed sheet, the exports, and the lesson panel
+src/learn/     the lessons, the help texts, and the ready parts. No browser code.
+src/app/       the editor, the panel, the picture, the timeline, the seed sheet, the exports, the lesson panel, and the list of parts
 examples/      example programs
-tests/         tests for the core, the lessons, and the help
+tests/         tests for the core, the lessons, the help, and the ready parts
 ```
 
 ## Sources

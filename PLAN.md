@@ -483,7 +483,7 @@ The owner wants the tool to be more entertaining, and easier to learn. These ite
 - A cheat sheet panel with the turtle symbols and the functions.
 - Help on hover in the editor: the meaning of a symbol, and the values of a module.
 
-**R2. High-level concepts.** The rules are powerful, but a new user must learn recursion with counters. Three ideas can make common patterns short. They need a design before the build:
+**R2. High-level concepts.** (Built, see 5.8.) The rules are powerful, but a new user must learn recursion with counters. Three ideas can make common patterns short. They need a design before the build:
 
 - **A library of plant parts.** Ready modules with names, for example a chain of parts with random bends, a fork, a whorl, and a spiral of organs. The user sets their values and does not write the rules.
 - **`repeat`.** A short form for "do this n times", in place of a rule with a counter. For example `repeat(parts) { F(l) +(0 ~ bend) }`.
@@ -526,7 +526,7 @@ Differences from the plan:
 
 ### 5.7 Status of R1 Tutorials (2026-11-28)
 
-R1 is built. It is in the working tree.
+R1 is built.
 
 What R1 has:
 
@@ -546,6 +546,37 @@ Differences from the plan in 5.5:
 - **The task checks are simple.** Most checks use a pattern on the code. A correct program in an unusual form can fail a check. Then the user can continue to the next lesson.
 
 Tests: 56 new tests. Each lesson has tests: the start program runs and does not pass the check, and the answer runs and passes. The help has tests for turtle symbols, operators, rules, alternatives, statements, and shapes. A test compares the help with the function list of the language. Claude tested the lesson panel by hand in a browser at desktop and phone sizes.
+
+### 5.8 Status of R2 High-level concepts (2026-11-28)
+
+R2 is built. It has two parts: one new language form, and a library of ready parts.
+
+**`repeat` blocks.** `repeat(n) { … }` puts its modules in the string `n` times. `repeat(n, i) { … }` gives a counter to the block.
+
+- The block works in the axiom and in a successor. A block can be in a block.
+- Each turn has its own random values. The values do not depend on `n`, so a change of `n` keeps the first parts.
+- The derive stage expands a block when it makes the successor. No other stage knows about blocks.
+- A program with no block gives the same picture as before. A test compared all examples before and after the change.
+
+**Ready parts.** The **+ Part** button opens a list of seven parts: Stem, Leaf, Whorl, Spiral, Frond, Flower, and Tree. Each part has a small picture.
+
+- A part is a rule (or a shape) with a name, the parameters that it uses, and a module that calls it.
+- The app writes the module at the cursor, the parameters with the other parameters, and the rule at the end of the program. One undo step removes all of it.
+- The app does not add a rule or a parameter that the program has.
+- A part can need other parts. The Tree part uses the Stem part and the Whorl part.
+- The Tree part needs more growth steps than the default. The app adds a `steps` line when the program has none. When the program has a small `steps` value, the app tells the user and does not change the value.
+
+Decisions, and differences from the plan in 5.5:
+
+- **The library is code in the program, and not a set of built-in modules.** There are three reasons. The user can read each rule and change it. The language stays small. A program does not depend on a library version.
+- **The library and the rule templates are one feature.** The plan had "a library of plant parts" and "rule templates in the editor" as two items. Each ready part is a rule template with its parameters and its module.
+- **A part is a rule, and not a new language form.** A rule expands one growth step after its module appears. This is the usual L-system behavior.
+- **`repeat` makes all its modules in one growth step.** Thus the *Flowers from parts* example grows in one step. A rule with a counter is still the method for growth part by part.
+- **Limit: a name that is in use.** If the program has its own rule with the name of a part, the app uses that rule and does not add its own. The result can be wrong when the two rules have different values.
+
+There are two new lessons (16: Repeat, 17: Ready parts) and one new example (*Flowers from parts*).
+
+Tests: 57 new tests. The core has 15 tests for `repeat`. The parts have tests for each part in an empty program, for each part in each example, for the place of the module, for the place of the parameters, and for parts that need other parts. Claude tested the list of parts by hand in a browser at desktop and phone sizes.
 
 ### 5.3 Risks
 
