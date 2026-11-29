@@ -45,9 +45,17 @@ export const PARTS: Part[] = [
     call: 'Stem(2, 0.06)',
     defines: 'Stem',
     params: [PARAMS.parts, PARAMS.bend, PARAMS.bark],
-    code: `// Stem(l, w) is a stem with the length l and the width w. It has \`parts\` parts.
-// After each part, the stem bends by a random angle from -bend to +bend.
-Stem(l, w) -> C(bark) repeat(parts) { !(w) F(l / parts) +(0 ~ bend) &(0 ~ bend) }`,
+    code: `// Stem(l, w) is a stem with the length l and the width w.
+// It has \`parts\` parts. After each part, the stem bends by
+// a random angle from -bend to +bend.
+Stem(l, w) ->
+  C(bark)
+  repeat(parts) {
+    !(w)
+    F(l / parts)
+    +(0 ~ bend)
+    &(0 ~ bend)
+  }`,
     needs: [],
   },
   {
@@ -57,9 +65,12 @@ Stem(l, w) -> C(bark) repeat(parts) { !(w) F(l / parts) +(0 ~ bend) &(0 ~ bend) 
     call: '[ &(50) @Leaf(0.6) ]',
     defines: '@Leaf',
     params: [PARAMS.green],
-    code: `// @Leaf(s) is a leaf with the length s. \`u\` is the position along the leaf.
+    code: `// @Leaf(s) is a leaf with the length s. \`u\` is the position
+// along the leaf.
 shape Leaf(s) = petal(length: s, width: s * 0.42, tip: 0.9)
-  fill vary(mix(darken(green, 0.14), lighten(green, 0.1), u), 0.05, 0.02, 14)`,
+  fill vary(
+      mix(darken(green, 0.14), lighten(green, 0.1), u),
+      0.05, 0.02, 14)`,
     needs: [],
   },
   {
@@ -70,8 +81,12 @@ shape Leaf(s) = petal(length: s, width: s * 0.42, tip: 0.9)
     defines: 'Whorl',
     params: [PARAMS.open],
     code: `// Whorl(n, s) is a ring of n leaves with the length s.
-// Each turn of the block makes one leaf, then rolls to the place of the next leaf.
-Whorl(n, s) -> repeat(n) { [ &(open ~ 8) @Leaf(s ~ s * 0.15) ] /(360 / n) }`,
+// Each turn of the block makes one leaf, then rolls to the
+// place of the next leaf.
+Whorl(n, s) -> repeat(n) {
+  [ &(open ~ 8) @Leaf(s ~ s * 0.15) ]
+  /(360 / n)
+}`,
     needs: ['leaf'],
   },
   {
@@ -81,12 +96,16 @@ Whorl(n, s) -> repeat(n) { [ &(open ~ 8) @Leaf(s ~ s * 0.15) ] /(360 / n) }`,
     call: 'Spiral(14, 2, 0.6)',
     defines: 'Spiral',
     params: [PARAMS.green, PARAMS.open],
-    code: `// Spiral(n, l, s) is a stem with the length l and n leaves. s is the length of the first leaf.
-// i counts the leaves. Each leaf is at the golden angle from the leaf below it.
-Spiral(n, l, s) -> C(darken(green, 0.2)) repeat(n, i) {
-  F(l / n) /(golden)
-  [ &(open ~ 6) @Leaf(s * (1 - 0.6 * i / n)) ]
-}`,
+    code: `// Spiral(n, l, s) is a stem with the length l and n leaves.
+// s is the length of the first leaf. i counts the leaves.
+// Each leaf is at the golden angle from the leaf below it.
+Spiral(n, l, s) ->
+  C(darken(green, 0.2))
+  repeat(n, i) {
+    F(l / n)
+    /(golden)
+    [ &(open ~ 6) @Leaf(s * (1 - 0.6 * i / n)) ]
+  }`,
     needs: ['leaf'],
   },
   {
@@ -96,17 +115,24 @@ Spiral(n, l, s) -> C(darken(green, 0.2)) repeat(n, i) {
     call: 'Frond(18, 3)',
     defines: 'Frond',
     params: [PARAMS.green, PARAMS.droop],
-    code: `// Frond(n, l) is a fern leaf with the length l and n pairs of narrow leaves.
-// i counts the pairs. The pairs get smaller toward the tip.
-Frond(n, l) -> C(darken(green, 0.2)) repeat(n, i) {
-  F(l / n) &(droop ~ 2)
-  [ +(62 ~ 4) @Pinna(l * 0.3 * (1 - 0.85 * i / n)) ]
-  [ -(62 ~ 4) @Pinna(l * 0.3 * (1 - 0.85 * i / n)) ]
-}
+    code: `// Frond(n, l) is a fern leaf with the length l and n pairs
+// of narrow leaves. i counts the pairs. The pairs get
+// smaller toward the tip.
+Frond(n, l) ->
+  C(darken(green, 0.2))
+  repeat(n, i) {
+    F(l / n)
+    &(droop ~ 2)
+    [ +(62 ~ 4) @Pinna(l * 0.3 * (1 - 0.85 * i / n)) ]
+    [ -(62 ~ 4) @Pinna(l * 0.3 * (1 - 0.85 * i / n)) ]
+  }
 
-// @Pinna(s) is one narrow leaf of a frond, with the length s.
-shape Pinna(s) = petal(length: s, width: s * 0.2, tip: 0.8, widest: 0.3)
-  fill vary(mix(darken(green, 0.16), lighten(green, 0.06), u), 0.04, 0.02, 8)`,
+// @Pinna(s) is one narrow leaf of a frond. s is its length.
+shape Pinna(s) = petal(length: s, width: s * 0.2, tip: 0.8,
+    widest: 0.3)
+  fill vary(
+      mix(darken(green, 0.16), lighten(green, 0.06), u),
+      0.04, 0.02, 8)`,
     needs: [],
   },
   {
@@ -116,15 +142,18 @@ shape Pinna(s) = petal(length: s, width: s * 0.2, tip: 0.8, widest: 0.3)
     call: 'Flower(8, 0.5)',
     defines: 'Flower',
     params: [PARAMS.pink],
-    code: `// Flower(n, s) is a flower with n petals with the length s, and a ring of small petals in its center.
+    code: `// Flower(n, s) is a flower with n petals with the length s,
+// and a ring of small petals in its center.
 Flower(n, s) ->
   repeat(n) { [ &(54 ~ 6) @Petal(s ~ s * 0.1) ] /(360 / n) }
   /(180 / n)
   repeat(n) { [ &(26 ~ 5) @Petal(s * 0.6) ] /(360 / n) }
 
 // @Petal(s) is a petal with the length s.
-shape Petal(s) = petal(length: s, width: s * 0.5, tip: 0.35, widest: 0.62)
-  fill vary(mix(darken(pink, 0.12), lighten(pink, 0.12), u), 0.04, 0.02, 8)`,
+shape Petal(s) = petal(length: s, width: s * 0.5, tip: 0.35,
+    widest: 0.62)
+  fill vary(mix(darken(pink, 0.12), lighten(pink, 0.12), u),
+      0.04, 0.02, 8)`,
     needs: [],
   },
   {
@@ -134,10 +163,12 @@ shape Petal(s) = petal(length: s, width: s * 0.5, tip: 0.35, widest: 0.62)
     call: 'Tree(levels, 1.6, 0.16)',
     defines: 'Tree',
     params: [PARAMS.levels, PARAMS.fork, PARAMS.shorter, PARAMS.thinner],
-    code: `// Tree(n, l, w) is a stem with a fork at its end. Each side of the fork is a smaller tree.
-// n counts the levels that are left. The second rule puts leaves at the last level.
+    code: `// Tree(n, l, w) is a stem with a fork at its end. Each side
+// of the fork is a smaller tree. n counts the levels that
+// are left. The second rule puts leaves at the last level.
 Tree(n, l, w) : n > 0 ->
-  Stem(l, w) /(rand(0, 360))
+  Stem(l, w)
+  /(rand(0, 360))
   [ &(fork ~ 8) Tree(n - 1, l * shorter, w * thinner) ]
   [ ^(fork ~ 8) Tree(n - 1, l * shorter, w * thinner) ]
 Tree(n, l, w) : n == 0 -> Whorl(3, l * 0.9)`,

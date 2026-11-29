@@ -10,9 +10,11 @@ export interface Settings {
   runDelay: number
   /** The time from a slider move to a change in the code, in milliseconds. 0 is "at once". */
   writeDelay: number
+  /** True if a long line of code wraps. Null is the default: wrap on a narrow screen only. */
+  wrap: boolean | null
 }
 
-const DEFAULTS: Settings = { runDelay: 120, writeDelay: 0 }
+const DEFAULTS: Settings = { runDelay: 120, writeDelay: 0, wrap: null }
 
 // A browser can refuse storage, for example in a private window. The app must work then too.
 function read(key: string): string | null {

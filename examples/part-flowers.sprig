@@ -1,5 +1,6 @@
 sprig 0.1
-// Flowers from parts. The "+ Part" button made each rule of this program.
+// Flowers from parts.
+// The "+ Part" button made each rule of this program.
 
 seed 5
 steps 10
@@ -17,34 +18,58 @@ param bend = 12 in 0..45 "Random bend"
 param bark = #6f9458 "Stem color"
 param pink = #ec8fa6 "Petal color"
 
-// A `repeat` block in the axiom makes the stalks. i counts them.
-// Each stalk is three parts: a spiral of leaves, a bare stem, and a flower.
+// A `repeat` block in the axiom makes the stalks. i counts
+// them. Each stalk is three parts: a spiral of leaves, a
+// bare stem, and a flower.
 axiom: repeat(stalks, i) {
-  [ /(i * 360 / stalks + 40) &(lean ~ 6)
-    Spiral(leaves, 2.2 ~ 0.4, 0.7) Stem(0.9, 0.03) Flower(petals, 0.55) ]
+  [
+    /(i * 360 / stalks + 40)
+    &(lean ~ 6)
+    Spiral(leaves, 2.2 ~ 0.4, 0.7)
+    Stem(0.9, 0.03)
+    Flower(petals, 0.55)
+  ]
 }
 
-// @Leaf(s) is a leaf with the length s. `u` is the position along the leaf.
+// @Leaf(s) is a leaf with the length s. `u` is the position
+// along the leaf.
 shape Leaf(s) = petal(length: s, width: s * 0.42, tip: 0.9)
-  fill vary(mix(darken(green, 0.14), lighten(green, 0.1), u), 0.05, 0.02, 14)
+  fill vary(
+      mix(darken(green, 0.14), lighten(green, 0.1), u),
+      0.05, 0.02, 14)
 
-// Spiral(n, l, s) is a stem with the length l and n leaves. s is the length of the first leaf.
-// i counts the leaves. Each leaf is at the golden angle from the leaf below it.
-Spiral(n, l, s) -> C(darken(green, 0.2)) repeat(n, i) {
-  F(l / n) /(golden)
-  [ &(open ~ 6) @Leaf(s * (1 - 0.6 * i / n)) ]
-}
+// Spiral(n, l, s) is a stem with the length l and n leaves.
+// s is the length of the first leaf. i counts the leaves.
+// Each leaf is at the golden angle from the leaf below it.
+Spiral(n, l, s) ->
+  C(darken(green, 0.2))
+  repeat(n, i) {
+    F(l / n)
+    /(golden)
+    [ &(open ~ 6) @Leaf(s * (1 - 0.6 * i / n)) ]
+  }
 
-// Stem(l, w) is a stem with the length l and the width w. It has `parts` parts.
-// After each part, the stem bends by a random angle from -bend to +bend.
-Stem(l, w) -> C(bark) repeat(parts) { !(w) F(l / parts) +(0 ~ bend) &(0 ~ bend) }
+// Stem(l, w) is a stem with the length l and the width w.
+// It has `parts` parts. After each part, the stem bends by
+// a random angle from -bend to +bend.
+Stem(l, w) ->
+  C(bark)
+  repeat(parts) {
+    !(w)
+    F(l / parts)
+    +(0 ~ bend)
+    &(0 ~ bend)
+  }
 
-// Flower(n, s) is a flower with n petals with the length s, and a ring of small petals in its center.
+// Flower(n, s) is a flower with n petals with the length s,
+// and a ring of small petals in its center.
 Flower(n, s) ->
   repeat(n) { [ &(54 ~ 6) @Petal(s ~ s * 0.1) ] /(360 / n) }
   /(180 / n)
   repeat(n) { [ &(26 ~ 5) @Petal(s * 0.6) ] /(360 / n) }
 
 // @Petal(s) is a petal with the length s.
-shape Petal(s) = petal(length: s, width: s * 0.5, tip: 0.35, widest: 0.62)
-  fill vary(mix(darken(pink, 0.12), lighten(pink, 0.12), u), 0.04, 0.02, 8)
+shape Petal(s) = petal(length: s, width: s * 0.5, tip: 0.35,
+    widest: 0.62)
+  fill vary(mix(darken(pink, 0.12), lighten(pink, 0.12), u),
+      0.04, 0.02, 8)

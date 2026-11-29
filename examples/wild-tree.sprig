@@ -1,5 +1,7 @@
 sprig 0.1
-// Wild tree. Each branch has some parts, and each part bends by a random angle.
+// Wild tree.
+// Each branch has some parts, and each part bends by a
+// random angle.
 
 seed 4
 steps 100
@@ -25,32 +27,53 @@ axiom: /(turn) C(bark) Branch(levels, parts, 2.2, 0.3)
 //   l: the length of the full branch
 //   w: the width
 
-// Rule 1, a part. Draw a short segment, then turn by a small random angle.
-// `0 ~ bend` is a value from -bend to +bend. This rule applies `parts` times.
-// The wind adds an angle that changes with `time`. Thin branches move more than
-// the trunk. Push the play button to see the wind.
+// Rule 1, a part. Draw a short segment, then turn by a
+// small random angle. `0 ~ bend` is a value from -bend to
+// +bend. This rule applies `parts` times. The wind adds an
+// angle that changes with `time`. Thin branches move more
+// than the trunk. Push the play button to see the wind.
 Branch(n, k, l, w) : k > 0 ->
-  !(w) F(l / parts)
-  +((0 ~ bend) + wind * (1 - n / (levels + 1)) * sin(time * 80 + n * 60 + k * 25))
+  !(w)
+  F(l / parts)
+  +((0 ~ bend) +
+      wind * (1 - n / (levels + 1)) *
+      sin(time * 80 + n * 60 + k * 25))
   &(0 ~ bend)
   Branch(n, k - 1, l, w * thinner ^ (1 / parts))
 
-// Rule 2, a fork. The branch has no parts left, so it divides.
-// Three times in four, it makes two branches. One time in four, it makes three.
+// Rule 2, a fork. The branch has no parts left, so it
+// divides. Three times in four, it makes two branches. One
+// time in four, it makes three.
 Branch(n, k, l, w) : k == 0 && n > 0 ->
-  | 3: /(rand(0, 360))
-       [ &(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
-       [ ^(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
-  | 1: /(rand(0, 360))
-       [ &(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
-       [ /(120) &(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
-       [ /(240) &(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
+  | 3:
+    /(rand(0, 360))
+    [ &(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
+    [ ^(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
+  | 1:
+    /(rand(0, 360))
+    [ &(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
+    [
+      /(120)
+      &(fork ~ 8)
+      Branch(n - 1, parts, l * shorter, w)
+    ]
+    [
+      /(240)
+      &(fork ~ 8)
+      Branch(n - 1, parts, l * shorter, w)
+    ]
 
-// Rule 3, the last level. Put three leaves at the end of the branch.
+// Rule 3, the last level. Put three leaves at the end of
+// the branch.
 Branch(n, k, l, w) : k == 0 && n == 0 ->
-  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ] /(120 ~ 30)
-  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ] /(120 ~ 30)
+  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ]
+  /(120 ~ 30)
+  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ]
+  /(120 ~ 30)
   [ &(40 ~ 20) @Leaf(0.45 ~ 0.15) ]
 
-shape Leaf(len) = petal(length: len, width: len * 0.45, tip: 0.9)
-  fill vary(mix(darken(green, 0.14), lighten(green, 0.1), u), 0.05, 0.02, 14)
+shape Leaf(len) = petal(length: len, width: len * 0.45,
+    tip: 0.9)
+  fill vary(
+      mix(darken(green, 0.14), lighten(green, 0.1), u),
+      0.05, 0.02, 14)

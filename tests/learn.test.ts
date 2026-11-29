@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { FORMAT_WIDTH, format } from '../src/core/lang/format'
 import { FUNCTION_NAMES } from '../src/core/eval'
 import { run } from '../src/core/run'
 import { HELP_FUNCTIONS, HELP_GROUPS, describeAt } from '../src/learn/help'
@@ -31,8 +32,29 @@ describe('lessons', () => {
         expect(lesson.start.split('\n')[1]).toBe(`// Lesson ${i + 1}. ${lesson.title}.`)
         expect(lesson.answer.split('\n')[1]).toBe(lesson.start.split('\n')[1])
       })
+
+      it('has code in the standard layout, so the Format button does not change it', () => {
+        for (const code of [lesson.start, lesson.answer]) {
+          expect(format(code).text).toBe(code)
+          expect(Math.max(...code.split('\n').map((l) => l.length))).toBeLessThanOrEqual(FORMAT_WIDTH)
+        }
+      })
+
+      it('accepts the answer in a different layout', () => {
+        // A narrow layout puts most modules on their own lines.
+        const narrow = format(lesson.answer, 32)
+        expect(narrow.ok).toBe(true)
+        const result = run(narrow.text)
+        expect(result.ok).toBe(true)
+        expect(lesson.check(stripComments(narrow.text), result)).toBe(true)
+      })
     })
   }
+
+  it('reads an axiom that has more than one line', () => {
+    const source = 'sprig 0.1\naxiom:\n  F\n  F\n  +\n  F\n  +\n  F\n  +\n  F\n'
+    expect(LESSONS[0].check(source, run(source))).toBe(true)
+  })
 
   it('does not see a comment as code', () => {
     expect(stripComments('F // F -> F F\n// x\nF//F')).toBe('F \n\nF//F')
@@ -161,6 +183,12 @@ describe('ready parts', () => {
 
   for (const p of PARTS) {
     describe(p.title, () => {
+      it('has code in the standard layout', () => {
+        const program = insertPart('', 0, p).text
+        expect(format(program).text).toBe(program)
+        expect(Math.max(...program.split('\n').map((l) => l.length))).toBeLessThanOrEqual(FORMAT_WIDTH)
+      })
+
       it('makes a program that runs from an empty program', () => {
         const ins = insertPart('', 0, p)
         const result = run(ins.text)

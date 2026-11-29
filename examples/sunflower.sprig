@@ -1,6 +1,7 @@
 sprig 0.1
 // Flower head, ABOP chapter 4.
-// The pattern is only regular near the golden angle, 137.5 degrees.
+// The pattern is only regular near the golden angle, 137.5
+// degrees.
 
 steps 700
 background #2a2117, #0f0c08
@@ -12,7 +13,11 @@ param spread = 137.5 in 130..145 "Divergence angle"
 palette head = #3d2412, #8a4b16 @0.35, #e39a1c @0.7, #f7d44a
 
 axiom: A(0)
-A(n) : n < count -> +(spread) [ f(0.3 * sqrt(n)) @Floret(n / count) ] A(n + 1)
+A(n) : n < count ->
+  +(spread)
+  [ f(0.3 * sqrt(n)) @Floret(n / count) ]
+  A(n + 1)
 
-shape Floret(t) = ellipse(length: 0.22 + 0.4 * t, width: 0.18 + 0.3 * t)
+shape Floret(t) = ellipse(length: 0.22 + 0.4 * t,
+    width: 0.18 + 0.3 * t)
   fill mix(head(t), lighten(head(t), 0.12), u)

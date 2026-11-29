@@ -580,6 +580,38 @@ There are two new lessons (16: Repeat, 17: Ready parts) and one new example (*Fl
 
 Tests: 57 new tests. The core has 15 tests for `repeat`. The parts have tests for each part in an empty program, for each part in each example, for the place of the module, for the place of the parameters, and for parts that need other parts. Claude tested the list of parts by hand in a browser at desktop and phone sizes.
 
+### 5.9 Status of the code layout (2026-11-29)
+
+The owner asked for three things: a wrap mode in the editor, example code with a maximum of 60 characters in a line, and a button that formats the code. All three are built.
+
+**The formatter** (`src/core/lang/format.ts`) writes a program in the standard layout. `README.md` gives the rules of the layout.
+
+- The parser now records the place of each statement and of each comment. The formatter formats one statement at a time.
+- The formatter makes a document tree for each statement, and a printer selects the layout that fits the width. This is the method of Wadler and of Prettier.
+- The formatter reads its result again and compares the two programs, without the places in the text. If they are different, the statement stays as it is. Thus the formatter cannot change the picture.
+- Text with an error stays as it is. The other statements get the standard layout.
+
+Decisions:
+
+- **One module on each line, only when a rule is too long.** The owner asked for each command on its own line. A short rule such as `F -> F[+F]F` stays on one line, because one symbol on each line is hard to read.
+- **Modules with no space between them stay together.** This keeps the compact strings of ABOP. It also lets the author keep a group of modules on one line.
+- **The width is 60 characters for all programs.** It is not a setting. One layout for all programs is the purpose of a formatter.
+- **A line break in an expression is only between parentheses.** The language reads a new line as the end of a statement in all other places.
+- **Examples, lessons, ready parts, and the code in the README use the standard layout.** Tests make sure that the formatter leaves them as they are, and that no line is longer than 60 characters.
+
+**Wrap mode.** The **Wrap** button shows a long line on more than one line. The remainder of a line has a larger indent than its start, so the indent still shows the scope. The setting stays after a reload. The default is on for a phone and off for a larger screen.
+
+**A fault in the parser, found by the random test.** When `|` (turn around) was the first module of a successor, the parser examined the next module as a possible weight. This used a number of the random functions. Thus a line break after the `|` changed the random values of the rule. The parser now gives the number back. The picture of a program with `|` and then a random value at the start of a successor changes one time.
+
+Limits:
+
+- The formatter does not join the lines of a comment paragraph. It only divides a long line.
+- A statement with a comment in an expression stays as it is.
+- The formatter cannot divide a line that has no parentheses and no module string, for example a `param` line with a long label.
+- The `+ Part` button does not format the program. After a part, the axiom can be longer than 60 characters.
+
+Tests: 63 new tests. The formatter has tests for each rule of the layout, for comments, for errors, and for the random values. A random test makes 600 programs and examines three properties: the result is the same program, a second run changes nothing, and the white space of the source does not change the result. Claude tested the button, the keys, the menu items, and the wrap mode by hand in a browser at desktop and phone sizes.
+
 ### 5.3 Risks
 
 - **The picture quality depends on render details:** stroke taper, joins, halos, and the overlap order. Plan time to adjust these.

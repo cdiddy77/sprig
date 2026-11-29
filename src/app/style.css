@@ -490,11 +490,17 @@ dialog.pane h2 {
   font-size: 12.5px;
   color: var(--muted);
 }
-#part-add {
+#part-add,
+.bar-btn {
   flex: none;
   height: 30px;
   padding: 0 10px;
   font-size: 12.5px;
+}
+
+.bar-btn[aria-pressed='true'] {
+  color: var(--good);
+  border-color: var(--good);
 }
 .ref-body {
   overflow-y: auto;
@@ -940,6 +946,11 @@ input[type='range'] {
 
   .parts-list {
     grid-template-columns: 1fr;
+  }
+
+  /* The help line has little room on a phone. The menu has the same two actions. */
+  .bar-btn {
+    display: none;
   }
   .ref-body dl {
     grid-template-columns: minmax(0, 1fr);

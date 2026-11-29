@@ -1,6 +1,7 @@
 sprig 0.1
 // Stochastic plant, ABOP section 1.7.
-// Each `F` takes one of three successors. Change the seed to get a different plant.
+// Each `F` takes one of three successors. Change the seed
+// to get a different plant.
 
 seed 3
 steps 5

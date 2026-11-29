@@ -49,7 +49,7 @@ const IDENT = /[a-z][A-Za-z0-9_]*/y
 const NAME = /[A-Z][a-z0-9_]*/y
 const HEX = /#[0-9a-fA-F]+/y
 const OPS = ['->', '..', '||', '&&', '==', '!=', '<=', '>=', '<', '>', '+', '-', '*', '/', '%', '^', '!', '~', '(', ')', ',', ':', '@', '=', '|']
-const BIN: Record<string, { bp: number; right?: boolean }> = {
+export const BIN: Record<string, { bp: number; right?: boolean }> = {
   '||': { bp: 1 },
   '&&': { bp: 2 },
   '==': { bp: 3 },
@@ -66,7 +66,7 @@ const BIN: Record<string, { bp: number; right?: boolean }> = {
   '%': { bp: 6 },
   '^': { bp: 8, right: true },
 }
-const UNARY_BP = 7
+export const UNARY_BP = 7
 
 interface Tok extends Span {
   type: 'num' | 'color' | 'ident' | 'name' | 'str' | 'op' | 'nl' | 'eof'
@@ -76,12 +76,17 @@ interface Tok extends Span {
 export interface ParseResult {
   program: Program
   diagnostics: Diagnostic[]
+  /** The place of each statement that has no error, from its first character to its last character. */
+  statements: Span[]
+  /** The place of each comment, in the sequence of the text. */
+  comments: Span[]
 }
 
 export function parse(src: string): ParseResult {
   const p = new Parser(src)
   p.parse()
-  return { program: p.program, diagnostics: p.diags }
+  const comments = [...p.comments].map(([to, from]) => ({ from, to })).sort((a, b) => a.from - b.from)
+  return { program: p.program, diagnostics: p.diags, statements: p.statements, comments }
 }
 
 class Parser {
@@ -89,6 +94,9 @@ class Parser {
   /** The parenthesis depth. Inside parentheses, a new line is plain white space. */
   depth = 0
   diags: Diagnostic[] = []
+  statements: Span[] = []
+  /** The comments. The key is the end of a comment, and the value is its start. */
+  comments = new Map<number, number>()
   program: Program = {
     version: null,
     seed: null,
@@ -119,8 +127,10 @@ class Parser {
       try {
         this.depth = 0
         this.statement()
+        const end = this.pos
         const t = this.tok()
         if (t.type !== 'nl' && t.type !== 'eof') throw new SprigError(`Unexpected \`${t.text}\`.`, t)
+        this.statements.push({ from: start, to: this.codeEnd(start, end) })
       } catch (e) {
         if (!(e instanceof SprigError)) throw e
         const from = Math.min(e.span.from, this.src.length)
@@ -128,6 +138,16 @@ class Parser {
         this.depth = 0
         this.recover(Math.max(start, this.pos))
       }
+    }
+  }
+
+  /** The end of the code in a range. The white space and the comments at the end of the range are not code. */
+  private codeEnd(from: number, to: number): number {
+    for (;;) {
+      while (to > from && /\s/.test(this.src[to - 1])) to--
+      const start = this.comments.get(to)
+      if (start === undefined || start < from) return to
+      to = start
     }
   }
 
@@ -148,8 +168,11 @@ class Parser {
     for (;;) {
       const c = s[this.pos]
       if (c === ' ' || c === '\t' || c === '\r' || (newlines && c === '\n')) this.pos++
-      else if (c === '/' && this.commentAt(this.pos)) this.pos = this.lineEnd(this.pos)
-      else break
+      else if (c === '/' && this.commentAt(this.pos)) {
+        const end = this.lineEnd(this.pos)
+        this.comments.set(end, this.pos)
+        this.pos = end
+      } else break
     }
   }
 
@@ -487,13 +510,16 @@ class Parser {
     }
     this.pos++
     const depth = this.depth
+    const site = this.siteN
     try {
       const e = this.expr()
       if (this.eatOp(':')) return e
     } catch (err) {
       if (!(err instanceof SprigError)) throw err
     }
+    // This is not an alternative. The random functions in the text that the parser read get no number here.
     this.depth = depth
+    this.siteN = site
     this.pos = save
     return null
   }
@@ -566,7 +592,7 @@ class Parser {
     if (index) this.locals.push(index)
     const body = this.block(head)
     if (index) this.locals.pop()
-    return { name: 'repeat', count, index, body, span: { from, to: this.pos } }
+    return { name: 'repeat', count, index, body, bodyFrom: head.to, span: { from, to: this.pos } }
   }
 
   /** Reads the body of a `repeat` block, to its closing `}`. `head` is the place of the start of the block. */
@@ -693,6 +719,7 @@ class Parser {
           }
           this.expectOp(')')
           this.depth--
+          first.paren = true
           return first
         }
         if (t.text === '-' || t.text === '!') {

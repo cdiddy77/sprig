@@ -18,52 +18,101 @@ param leaves = 9 in 0..16 step 1 "Leaves"
 param sway = 2 in 0..8 "Sway"
 param turn = 0 in 0..360 "Turn the plant"
 
-// A color parameter makes a color control. Each palette comes from one color.
+// A color parameter makes a color control. Each palette
+// comes from one color.
 param stemcolor = #e2685f "Stem color"
 param scalecolor = #6f4df0 "Scale color"
 param bractcolor = #d4546a "Bract color"
 param leafcolor = #6fae52 "Leaf color"
 
-palette stem = darken(stemcolor, 0.14), stemcolor, lighten(stemcolor, 0.1)
-palette scale = #ffe6f4, mix(#ffffff, scalecolor, 0.12) @0.2, lighten(scalecolor, 0.16) @0.48, scalecolor @0.74, darken(scalecolor, 0.1)
-palette bract = darken(bractcolor, 0.12), lighten(bractcolor, 0.1)
-palette leaf = darken(leafcolor, 0.24), leafcolor @0.5, lighten(leafcolor, 0.13)
+palette stem =
+  darken(stemcolor, 0.14),
+  stemcolor,
+  lighten(stemcolor, 0.1)
+palette scale =
+  #ffe6f4,
+  mix(#ffffff, scalecolor, 0.12) @0.2,
+  lighten(scalecolor, 0.16) @0.48,
+  scalecolor @0.74,
+  darken(scalecolor, 0.1)
+palette bract =
+  darken(bractcolor, 0.12),
+  lighten(bractcolor, 0.1)
+palette leaf =
+  darken(leafcolor, 0.24),
+  leafcolor @0.5,
+  lighten(leafcolor, 0.13)
 
 tropism (0, -1, 0) strength droop
 
-axiom: /(turn) Rosette(leaves) f(0.3) +(14) !(0.21) C(stem(0.3)) F(1) Main(0)
+axiom:
+  /(turn)
+  Rosette(leaves)
+  f(0.3)
+  +(14)
+  !(0.21)
+  C(stem(0.3))
+  F(1)
+  Main(0)
 
-// The leaves at the base. Each step adds one leaf.
-// The roll after the pitch turns the face of the leaf, so the leaf is not only an edge.
-Rosette(k) : k > 0 -> [ /(k * 137.5) &(46 ~ 12) /(0 ~ 55) @Leaf(3.2 ~ 0.8) ] Rosette(k - 1)
+// The leaves at the base. Each step adds one leaf. The roll
+// after the pitch turns the face of the leaf, so the leaf
+// is not only an edge.
+Rosette(k) : k > 0 ->
+  [ /(k * 137.5) &(46 ~ 12) /(0 ~ 55) @Leaf(3.2 ~ 0.8) ]
+  Rosette(k - 1)
 
-// The main axis. Each step adds one side spike, and the axis bends away from it.
-// `time` is the time of the animation in seconds. Push the play button to see the sway.
+// The main axis. Each step adds one side spike, and the
+// axis bends away from it. `time` is the time of the
+// animation in seconds. Push the play button to see the
+// sway.
 Main(i) : i < spikes ->
-  F(0.5 ~ 0.05) /(137.5 ~ wild)
-  [ &((lean ~ wild) + 1.5 * sway * sin(time * 95 + i * 70)) Side(1 - i / spikes) ]
-  ^((zigzag ~ 2) + sway * sin(time * 70 + i * 40)) !(0.2 - 0.12 * i / spikes)
+  F(0.5 ~ 0.05)
+  /(137.5 ~ wild)
+  [
+    &((lean ~ wild) + 1.5 * sway * sin(time * 95 + i * 70))
+    Side(1 - i / spikes)
+  ]
+  ^((zigzag ~ 2) + sway * sin(time * 70 + i * 40))
+  !(0.2 - 0.12 * i / spikes)
   Main(i + 1)
-Main(i) : i >= spikes -> F(0.2) !(0.06) Spike(scales, 0, 0.85)
+Main(i) : i >= spikes ->
+  F(0.2)
+  !(0.06)
+  Spike(scales, 0, 0.85)
 
-// A side branch: a floral bract, a stalk, and a spike of scales.
-// The bract has two blades at a right angle, so it shows from each side.
+// A side branch: a floral bract, a stalk, and a spike of
+// scales. The bract has two blades at a right angle, so it
+// shows from each side.
 Side(t) ->
-  [ &(20 ~ 6) @Bract(0.5 + 0.8 * t ~ 0.1) /(90) @Bract(0.45 + 0.7 * t) ]
-  !(0.08 + 0.03 * t) C(stem(0.65)) F(0.2 + 0.7 * t ~ 0.1)
-  !(0.06) Spike(scales - 3 + round(4 * t), 0, 0.9 + 0.4 * t)
+  [
+    &(20 ~ 6)
+    @Bract(0.5 + 0.8 * t ~ 0.1)
+    /(90)
+    @Bract(0.45 + 0.7 * t)
+  ]
+  !(0.08 + 0.03 * t)
+  C(stem(0.65))
+  F(0.2 + 0.7 * t ~ 0.1)
+  !(0.06)
+  Spike(scales - 3 + round(4 * t), 0, 0.9 + 0.4 * t)
 
-// A spike: each step adds one scale. The scales get smaller toward the tip.
+// A spike: each step adds one scale. The scales get smaller
+// toward the tip.
 Spike(n, i, s) : i < n ->
-  F(0.08 * s) /(twist ~ wild)
+  F(0.08 * s)
+  /(twist ~ wild)
   [ &(open ~ 4) @Scale(s * (0.5 - 0.22 * i / n)) ]
   Spike(n, i + 1, s)
 
-shape Scale(len) = petal(length: len, width: len * 0.54, tip: 1, widest: 0.42)
+shape Scale(len) = petal(length: len, width: len * 0.54,
+    tip: 1, widest: 0.42)
   fill vary(scale(u), 0.03, 0.01, 8)
 
-shape Bract(len) = petal(length: len, width: 0.1 + 0.16 * len, tip: 1, widest: 0.2)
+shape Bract(len) = petal(length: len,
+    width: 0.1 + 0.16 * len, tip: 1, widest: 0.2)
   fill mix(bract(0), bract(1), u)
 
-shape Leaf(len) = petal(length: len, width: 0.95, tip: 0.6, widest: 0.5)
+shape Leaf(len) = petal(length: len, width: 0.95, tip: 0.6,
+    widest: 0.5)
   fill vary(leaf(u), 0.04, 0.01, 6)
