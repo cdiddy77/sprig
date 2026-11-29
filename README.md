@@ -30,7 +30,8 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Code.** Edit the program. The picture updates a short time after you stop.
 - **Errors.** An error shows in the code and above the picture. The last good picture stays on the screen, dimmed.
 - **Sliders.** Each `param` line in the code makes a control. When you move a control, it writes the new value into the code. One slider drag is one undo step.
-- **Undo and redo.** The two arrow buttons at the top take back the last change to the program, or do it again. The keys are Cmd+Z and Shift+Cmd+Z on a Mac, and Ctrl+Z and Ctrl+Y on other computers. The keys work in all parts of the app, not only in the code. The app keeps a minimum of 100 steps. One step is one action: one slider drag, one new seed, one **Format**, one ready part, one new example, or some text from the keyboard.
+- **Creations.** A creation is a program that you made or changed. The app keeps all your creations in the storage of your browser. See *Creations*.
+- **Undo and redo.** The two arrow buttons at the top take back the last change to the program, or do it again. The keys are Cmd+Z and Shift+Cmd+Z on a Mac, and Ctrl+Z and Ctrl+Y on other computers. The keys work in all parts of the app, not only in the code. The app keeps a minimum of 100 steps. One step is one action: one slider drag, one new seed, one **Format**, one ready part, or some text from the keyboard. Each program has its own history: when you open a different program, the history starts again.
 - **Format.** The **Format** button below the code writes the program in the standard layout. See *The standard layout*.
 - **Wrap.** The **Wrap** button shows a long line on more than one line. With wrap off, the code scrolls sideways.
 - **Divider.** Drag the line between the code and the picture to change the width of the code. A double-click gives the default width again. The width stays after a reload.
@@ -80,7 +81,7 @@ A frame depends only on the program, the parameters, the seed, the growth time, 
 - **Start again** puts the start program of the lesson in the editor.
 - **Show the answer** puts a program that does the task in the editor.
 - The app remembers the lessons that you completed, and the lesson that is open.
-- Before the first lesson, the app saves your program. Find it in the **Examples** menu as *My last draft*.
+- Before the first lesson, the app saves your program as a creation. Find it with the **Creations** button. The app does not keep the code of a lesson.
 - On a phone, the picture, the lesson, and the code each get approximately one third of the screen. The arrow at the left of the lesson name shows only the task, so the code gets more room.
 
 **Help for a symbol.** Put the cursor on a symbol in the code. The line below the editor shows its meaning. On a computer, you can also hold the pointer on a symbol. The help knows the place of a symbol: `+` is a turn in a rule, and it is an addition in a value.
@@ -231,7 +232,20 @@ Spiral(n, l, s) -> repeat(n, i) {
 - A block makes all its modules in one growth step. A rule with a counter adds one part in each step, so use that type of rule when you want to see the parts grow one after the other.
 - In a block, `{` and `}` are also the polygon symbols. sprig matches each `}` with the last `{` that is open.
 
-### The standard layout
+### Creations
+
+A creation is a program that you made or changed. A creation has no name. You know it from its small picture and from the time of its last use.
+
+- **New** starts a new creation. It puts a small tree in the editor.
+- **Creations** shows all your creations, with the last one first. Select a picture to open that creation.
+- The app saves the open creation each 5 minutes, and when you open a different program. It also saves when you open the list and when you close the page.
+- An example, a lesson, or the new tree is not a creation until you change it.
+- To remove a creation, push the ✕ on its picture, then push **Remove?**. You cannot undo this.
+- On a phone, **New creation** and **My creations** are in the menu.
+
+The creations are in the storage of your browser, on your computer only. They are not on a server. If you clear the data of the site, the browser removes them. To keep a creation in a different place, use **Save as a file** or **Share**.
+
+## The standard layout
 
 The **Format** button, or Shift+Alt+F in the editor, writes the program in the standard layout. All examples, lessons, and ready parts use this layout.
 
@@ -359,7 +373,7 @@ src/core/      the language and the generation. Pure TypeScript, no browser code
 src/render/    the canvas renderer and the SVG renderer
 src/worker/    the Web Worker that runs the core
 src/learn/     the lessons, the help texts, and the ready parts. No browser code.
-src/app/       the editor, the panel, the picture, the timeline, the seed sheet, the exports, the lesson panel, and the list of parts
+src/app/       the editor, the panel, the picture, the timeline, the seed sheet, the exports, the lesson panel, the list of parts, and the creations
 examples/      example programs
 tests/         tests for the core, the formatter, the lessons, the help, and the ready parts
 ```

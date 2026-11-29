@@ -17,6 +17,8 @@
           </svg>
           <span>sprig</span>
         </div>
+        <button id="new" class="btn head-btn" title="Start a new creation. sprig keeps the creation that is open now.">New</button>
+        <button id="creations" class="btn head-btn" title="Show your creations. sprig keeps each program that you change.">Creations</button>
         <label class="pick">
           <span class="sr">Example</span>
           <select id="examples" title="Open an example"></select>
@@ -29,6 +31,9 @@
         <details id="menu">
           <summary class="btn" title="More actions">Menu</summary>
           <div class="menu-items">
+            <button data-act="new">New creation</button>
+            <button data-act="creations">My creations</button>
+            <hr />
             <button data-act="png2">Export PNG (2×)</button>
             <button data-act="png4">Export PNG (4×)</button>
             <button data-act="svg">Export SVG</button>
@@ -107,6 +112,7 @@
     </div>
     <dialog id="reference" class="pane" aria-label="Symbols and functions"></dialog>
     <dialog id="parts" class="pane" aria-label="Ready parts"></dialog>
+    <dialog id="gallery" class="pane" aria-label="My creations"></dialog>
     <div id="toast" role="status" hidden></div>
     <script type="module" src="/src/app/main.ts"></script>
   </body>

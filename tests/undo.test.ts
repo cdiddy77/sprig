@@ -2,7 +2,7 @@
 
 import { EditorState, Transaction, type TransactionSpec } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { UNDO_LEVELS, closeSpec, depths, loadSpec, originOf, redo, undo, undoHistory, writeSpec, type Origin, type WriteMode } from '../src/app/changes'
+import { UNDO_LEVELS, closeSpec, depths, originOf, redo, undo, undoHistory, writeSpec, type Origin, type WriteMode } from '../src/app/changes'
 
 /** An editor with no view. It records the origin of each change, as the app does. It has its own clock. */
 function makeDoc(text: string) {
@@ -42,7 +42,6 @@ function makeDoc(text: string) {
     wait(ms: number) {
       clock += ms
     },
-    load: (text: string) => dispatch(loadSpec(state, text)),
     undo: () => undo({ state, dispatch: (tr) => dispatch(tr) }),
     redo: () => redo({ state, dispatch: (tr) => dispatch(tr) }),
   }
@@ -152,15 +151,12 @@ describe('undo and redo', () => {
     expect(doc.text).toBe('axiom: F')
   })
 
-  it('has the text from the keyboard, the panel, and a new program in one history', () => {
+  it('has the text from the keyboard and the changes from the panel in one history', () => {
     const doc = makeDoc('seed 1\naxiom: F')
     doc.type(' F')
     doc.write(/seed \d+/, 'seed 7')
-    doc.load('axiom: A\nA -> F A')
-    doc.write(/F A/, 'F F A')
-    expect(doc.depths.undo).toBe(4)
-    doc.undo()
-    expect(doc.text).toBe('axiom: A\nA -> F A')
+    doc.write(/F F/, 'F F A')
+    expect(doc.depths.undo).toBe(3)
     doc.undo()
     expect(doc.text).toBe('seed 7\naxiom: F F')
     doc.undo()
@@ -168,8 +164,8 @@ describe('undo and redo', () => {
     doc.undo()
     expect(doc.text).toBe('seed 1\naxiom: F')
     expect(doc.undo()).toBe(false)
-    for (let i = 0; i < 4; i++) doc.redo()
-    expect(doc.text).toBe('axiom: A\nA -> F F A')
+    for (let i = 0; i < 3; i++) doc.redo()
+    expect(doc.text).toBe('seed 7\naxiom: F F A')
   })
 
   it('removes the redo steps when the program gets a new change', () => {
@@ -188,9 +184,8 @@ describe('undo and redo', () => {
     doc.type(' ')
     doc.write(/\d+/, '2')
     doc.drag(/\d+/, ['3', '4'])
-    doc.load('seed 5')
     doc.undo()
     doc.redo()
-    expect(doc.origins).toEqual(['user', 'panel', 'panel', 'panel', 'load', 'undo', 'undo'])
+    expect(doc.origins).toEqual(['user', 'panel', 'panel', 'panel', 'undo', 'undo'])
   })
 })

@@ -22,7 +22,7 @@ import { FUNCTION_NAMES } from '../core/eval'
 import type { Diagnostic } from '../core/lang/ast'
 import { BLOCK_WORDS, KEYWORDS } from '../core/lang/parser'
 import { describeAt } from '../learn/help'
-import { closeSpec, depths, loadSpec, originOf, redo, undo, undoHistory, writeSpec, type Origin, type WriteMode } from './changes'
+import { closeSpec, depths, originOf, redo, undo, undoHistory, writeSpec, type Origin, type WriteMode } from './changes'
 import { helpNodes } from './learn'
 
 export type { Origin, WriteMode }
@@ -91,7 +91,7 @@ const theme = EditorView.theme(
 
 export interface Editor {
   getDoc(): string
-  /** Replaces the full text, for example when the user opens an example. */
+  /** Puts a different program in the editor, for example an example. The undo history starts again. */
   setDoc(text: string): void
   replace(from: number, to: number, text: string, mode: WriteMode): void
   /** The position of the cursor. */
@@ -189,10 +189,10 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
     return true
   }
   let steps = { undo: 0, redo: 0 }
-  const view = new EditorView({
-    parent,
-    state: EditorState.create({
-      doc,
+  let wrapNow = wrap
+  const makeState = (text: string) =>
+    EditorState.create({
+      doc: text,
       extensions: [
         lineNumbers(),
         highlightActiveLine(),
@@ -204,7 +204,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         language,
         syntaxHighlighting(colors),
         lintGutter(),
-        wrapping.of(wrap ? wrapOn : []),
+        wrapping.of(wrapNow ? wrapOn : []),
         theme,
         hoverHelp,
         EditorView.domEventHandlers({ focus: () => hooks.onFocus(), keydown: formatKey }),
@@ -217,12 +217,19 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
           hooks.onChange(originOf(u.transactions))
         }),
       ],
-    }),
-  })
+    })
+  const view = new EditorView({ parent, state: makeState(doc) })
 
   return {
     getDoc: () => view.state.doc.toString(),
-    setDoc: (text) => view.dispatch(loadSpec(view.state, text)),
+    setDoc(text) {
+      // A new state has an empty history. The history of one program must not change a different program.
+      view.setState(makeState(text))
+      view.scrollDOM.scrollTop = 0
+      hooks.onHistory((steps = { undo: 0, redo: 0 }).undo, 0)
+      hooks.onCursor(0)
+      hooks.onChange('load')
+    },
     replace: (from, to, text, mode) => view.dispatch(writeSpec(from, to, text, mode)),
     closeStep: () => view.dispatch(closeSpec()),
     undo: () => undo(view),
@@ -232,7 +239,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
       view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
     },
     focus: () => view.focus(),
-    setWrap: (on) => view.dispatch({ effects: wrapping.reconfigure(on ? wrapOn : []) }),
+    setWrap: (on) => view.dispatch({ effects: wrapping.reconfigure((wrapNow = on) ? wrapOn : []) }),
     setDiagnostics(diagnostics) {
       const len = view.state.doc.length
       view.dispatch(

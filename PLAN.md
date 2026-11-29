@@ -625,7 +625,7 @@ Tests: 63 new tests. The formatter has tests for each rule of the layout, for co
 
 **Undo and redo.** The owner asked for undo and redo with many levels, and said that 100 levels are sufficient. It is built (`src/app/changes.ts`).
 
-- The code is the only record of a program. A slider, a seed button, the formatter, a ready part, and a new example all write to the code. Thus the history of the code is the history of the full program.
+- The code is the only record of a program. A slider, a seed button, the formatter, and a ready part all write to the code. Thus the history of the code is the history of the full program.
 - The editor had an undo history before, but only the keys in the code view used it. The app now has an **Undo** button and a **Redo** button, and the keys work in all parts of the app.
 - The history keeps a minimum of 100 steps.
 - One action is one step. Two seed changes that are near in time are two steps. Text from the keyboard joins into one step until the typist stops for 0.5 seconds.
@@ -641,6 +641,35 @@ Limits:
 - A drag that ends at its first value leaves one step that changes nothing.
 
 Tests: 10 new tests for the history, with the editor state and no view. They examine 100 steps back and forward, one step for each action, one step for a drag, many drags of one slider, the pause of the typist, and the origin of each change. Claude tested the buttons and the keys by hand in a browser at desktop and phone sizes.
+
+### 5.11 Status of the creations (2026-11-29)
+
+The owner asked for a "new creation" button, for all creations in the local storage, and for a way to open them. A creation has no name, only a small picture and the time of its last use. The app saves a creation each 5 minutes and when a different creation loads. It is built (`src/app/creations.ts`, `src/app/gallery.ts`).
+
+- **New** puts a start program in the editor: a small tree with one slider.
+- **Creations** opens a list of small pictures, with the last use first. The creation that is open has a mark.
+- The list is one item in `localStorage` (`sprig.creations`). Each creation has an id, the program, a JPEG picture of 240 pixels as a data URL, the time of its start, and the time of its last use.
+- The draft (`sprig.draft`) still has the text a short time after each key press. Thus a reload loses no text. The list gets the program and the picture less often.
+
+Decisions:
+
+- **A program is not a creation until the user changes it.** An example, a lesson program, or the start program with no change is not in the list. This keeps the list free of copies of the examples.
+- **The app does not keep the code of a lesson.** It is an exercise. The app saves the creation from before the lessons.
+- **More save events than the owner asked for.** The app also saves when the user opens the list, so the list is correct, and when the page goes out of view, so the last minutes of work are not lost.
+- **Each program has its own undo history.** When a different program loads, the history starts again. Before this, an undo step could put the text of one creation into a different creation, and the next save would destroy that creation. The old creation is not lost: it is in the list.
+- **The user can remove a creation.** The owner did not ask for this, but the storage of a browser is small, approximately 5 MB. The removal needs two pushes.
+- **Two tabs.** Each operation reads the list, changes one creation, and writes the list. Thus one tab does not remove the creations of a different tab.
+- **The same program is one creation.** If the user opens the same link two times, the list gets one creation.
+- "My last draft" in the **Examples** menu is gone. That program is a creation now.
+
+Limits:
+
+- The creations are in one browser on one computer. The **Share** link and **Save as a file** are the only ways to move a creation.
+- A picture is approximately 4 to 15 kB. Thus the storage has room for some hundred creations. When it is full, the app tells the user to remove some creations.
+- A creation with no good run has no picture. The list shows the start of its code.
+- If two tabs have the same creation open, the last save wins.
+
+Tests: 12 new tests for the list, with a storage in memory. They examine the times, the order, the picture, two tabs, a full storage, and a damaged list. Claude tested the buttons, the list, the 5 minute timer (with a clock that the test controls), a reload, the lessons, a link, and the removal by hand in a browser at desktop and phone sizes.
 
 ### 5.3 Risks
 
