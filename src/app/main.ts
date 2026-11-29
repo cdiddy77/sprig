@@ -2,6 +2,7 @@
 // parameter panel, the seed sheet, and the timeline.
 
 import './style.css'
+import { FORMAT_WIDTH, format, mapPosition } from '../core/lang/format'
 import { parse } from '../core/lang/parser'
 import type { ParamDecl } from '../core/lang/ast'
 import type { ParamValue } from '../core/resolve'
@@ -117,11 +118,17 @@ async function main(): Promise<void> {
     reset: () => lessonAt !== null && replaceAll(LESSONS[lessonAt].start),
     answer: () => lessonAt !== null && replaceAll(LESSONS[lessonAt].answer),
   })
-  const editor = createEditor($('editor'), linked ?? draft ?? examples[0].source, {
-    onChange: onDocChange,
-    onCursor: (pos) => showHint(hint, describeAt(editor.getDoc(), pos)),
-    onFocus: makeRoom,
-  })
+  const editor = createEditor(
+    $('editor'),
+    linked ?? draft ?? examples[0].source,
+    {
+      onChange: onDocChange,
+      onCursor: (pos) => showHint(hint, describeAt(editor.getDoc(), pos)),
+      onFocus: makeRoom,
+      onFormat: formatCode,
+    },
+    settings.wrap ?? phone.matches,
+  )
   showHint(hint, null)
   fillReference(reference)
   $('hint-all').onclick = () => reference.showModal()
@@ -516,6 +523,43 @@ async function main(): Promise<void> {
 
   $('learn').onclick = resumeLessons
 
+  // ---- the layout of the code ----
+
+  /** Writes the code in the standard layout, as one undo step. The picture does not change. */
+  function formatCode(): void {
+    const before = editor.getDoc()
+    let result
+    try {
+      result = format(before)
+    } catch {
+      return toast('The formatter cannot read this code. The code has no change.')
+    }
+    if (!result.ok) return toast('The formatter cannot read this code. The code has no change.')
+    const long = result.long
+    const note = long ? ` ${long} ${long > 1 ? 'lines are' : 'line is'} longer than ${FORMAT_WIDTH} characters. The formatter cannot divide ${long > 1 ? 'them' : 'it'}.` : ''
+    if (result.text === before) return toast('The code is in the standard layout already.' + note)
+    const cursor = mapPosition(before, result.text, editor.getCursor())
+    replaceAll(result.text)
+    editor.select(cursor, cursor)
+    toast('The code is in the standard layout now.' + note)
+  }
+
+  function showWrap(on: boolean): void {
+    $('wrap').setAttribute('aria-pressed', String(on))
+    $('menu-wrap').textContent = `Wrap long lines: ${on ? 'on' : 'off'}`
+  }
+
+  function toggleWrap(): void {
+    settings.wrap = !(settings.wrap ?? phone.matches)
+    saveSettings(settings)
+    editor.setWrap(settings.wrap)
+    showWrap(settings.wrap)
+  }
+
+  $('format').onclick = formatCode
+  $('wrap').onclick = toggleWrap
+  showWrap(settings.wrap ?? phone.matches)
+
   $<HTMLInputElement>('file').onchange = async (e) => {
     const input = e.target as HTMLInputElement
     const file = input.files?.[0]
@@ -561,6 +605,10 @@ async function main(): Promise<void> {
       $('file').click()
     } else if (act === 'save') {
       download('plant.sprig', editor.getDoc())
+    } else if (act === 'format') {
+      formatCode()
+    } else if (act === 'wrap') {
+      toggleWrap()
     } else if (act === 'lessons') {
       resumeLessons()
     } else if (act === 'parts') {

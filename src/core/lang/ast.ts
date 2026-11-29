@@ -22,7 +22,12 @@ export class SprigError extends Error {
   }
 }
 
-export type Expr =
+export type Expr = ExprNode & {
+  /** True if the source text has parentheses around this expression. Only the formatter uses this. */
+  paren?: boolean
+}
+
+type ExprNode =
   | { t: 'num'; v: number; span: Span }
   | { t: 'color'; v: Color; span: Span }
   | { t: 'bool'; v: boolean; span: Span }
@@ -60,6 +65,8 @@ export interface RepeatExpr {
   count: Expr
   index: string | null
   body: Item[]
+  /** The position after the `{` that starts the body. */
+  bodyFrom: number
   span: Span
 }
 

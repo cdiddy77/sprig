@@ -3,8 +3,20 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, StreamLanguage, bracketMatching, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
-import { Annotation, EditorState, Transaction } from '@codemirror/state'
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, hoverTooltip, keymap, lineNumbers } from '@codemirror/view'
+import { Annotation, Compartment, EditorState, RangeSetBuilder, Transaction } from '@codemirror/state'
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  drawSelection,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  hoverTooltip,
+  keymap,
+  lineNumbers,
+  type DecorationSet,
+  type ViewUpdate,
+} from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { FUNCTION_NAMES } from '../core/eval'
 import type { Diagnostic } from '../core/lang/ast'
@@ -92,6 +104,8 @@ export interface Editor {
   /** Selects a range of the text and shows it. */
   select(from: number, to: number): void
   focus(): void
+  /** With wrap on, a long line shows on more than one line. With wrap off, the editor scrolls sideways. */
+  setWrap(on: boolean): void
   setDiagnostics(diagnostics: Diagnostic[]): void
 }
 
@@ -101,7 +115,49 @@ export interface EditorHooks {
   onCursor(pos: number): void
   /** The editor got the focus. */
   onFocus(): void
+  /** The user pushed the keys for the formatter. */
+  onFormat(): void
 }
+
+// ---- wrap ----
+//
+// When a long line wraps, its remainder has a larger indent than its start.
+// Thus the indent of the code still shows the scope.
+
+/** The indent of the remainder of a line, in characters, more than the indent of its start. */
+const HANG = 4
+const hangMarks = new Map<number, Decoration>()
+
+function hangOf(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>()
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = view.state.doc.lineAt(pos)
+      const cols = /^ */.exec(line.text)![0].length + HANG
+      let mark = hangMarks.get(cols)
+      // 6px is the padding that CodeMirror gives to a line.
+      if (!mark) hangMarks.set(cols, (mark = Decoration.line({ attributes: { style: `text-indent:-${cols}ch;padding-left:calc(${cols}ch + 6px)` } })))
+      builder.add(line.from, line.from, mark)
+      pos = line.to + 1
+    }
+  }
+  return builder.finish()
+}
+
+const hang = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = hangOf(view)
+    }
+    update(u: ViewUpdate): void {
+      if (u.docChanged || u.viewportChanged) this.decorations = hangOf(u.view)
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+)
+
+const wrapOn = [EditorView.lineWrapping, hang]
 
 /** Shows the meaning of the symbol below the pointer. */
 const hoverHelp = hoverTooltip((view, pos) => {
@@ -119,7 +175,16 @@ const hoverHelp = hoverTooltip((view, pos) => {
   }
 })
 
-export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHooks): Editor {
+export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHooks, wrap: boolean): Editor {
+  const wrapping = new Compartment()
+  // Shift+Alt+F starts the formatter. On a Mac, Option changes the character of a key,
+  // so the key map of CodeMirror cannot see this combination. Thus read the physical key.
+  const formatKey = (event: KeyboardEvent): boolean => {
+    if (event.code !== 'KeyF' || !event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) return false
+    event.preventDefault()
+    hooks.onFormat()
+    return true
+  }
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -135,11 +200,10 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         language,
         syntaxHighlighting(colors),
         lintGutter(),
-        // On a narrow screen, long lines wrap. A sideways scroll is hard to use with touch.
-        window.matchMedia('(max-width: 760px)').matches ? EditorView.lineWrapping : [],
+        wrapping.of(wrap ? wrapOn : []),
         theme,
         hoverHelp,
-        EditorView.domEventHandlers({ focus: () => hooks.onFocus() }),
+        EditorView.domEventHandlers({ focus: () => hooks.onFocus(), keydown: formatKey }),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged || u.selectionSet) hooks.onCursor(u.state.selection.main.head)
@@ -172,6 +236,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
       view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
     },
     focus: () => view.focus(),
+    setWrap: (on) => view.dispatch({ effects: wrapping.reconfigure(on ? wrapOn : []) }),
     setDiagnostics(diagnostics) {
       const len = view.state.doc.length
       view.dispatch(

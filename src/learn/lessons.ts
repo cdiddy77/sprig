@@ -1,6 +1,7 @@
 // The lessons. Each lesson is a small program, a short text, and one task.
 // This module has no DOM code, so the tests can run each lesson.
 
+import { parse } from '../core/lang/parser'
 import type { RunResult } from '../core/run'
 import { insertPart, partById } from './parts'
 
@@ -29,7 +30,16 @@ export function stripComments(source: string): string {
 }
 
 const count = (text: string, re: RegExp): number => text.match(re)?.length ?? 0
-const axiomOf = (code: string): string => /^\s*axiom\s*:(.*)$/m.exec(code)?.[1] ?? ''
+/** The module string of the axiom. The axiom can have more than one line. */
+function axiomOf(code: string): string {
+  for (const s of parse(code).statements) {
+    const text = code.slice(s.from, s.to)
+    const word = /^axiom\s*:?/.exec(text)
+    if (word) return text.slice(word[0].length)
+  }
+  // The axiom has an error. Use its first line.
+  return /^\s*axiom\s*:(.*)$/m.exec(code)?.[1] ?? ''
+}
 const head = (n: number, title: string) => `sprig 0.1\n// Lesson ${n}. ${title}\n`
 
 // ---- the tree of lessons 9 to 15 ----
@@ -45,8 +55,7 @@ const flatTree = (sides: string) => `${TREE_PARAMS}
 axiom: !(0.06) Branch(levels, parts)
 
 // A part of a branch. k counts the parts that are left.
-Branch(n, k) : k > 0 ->
-  F(0.5) +(0 ~ bend) Branch(n, k - 1)
+Branch(n, k) : k > 0 -> F(0.5) +(0 ~ bend) Branch(n, k - 1)
 
 // A fork. No parts are left, so the branch divides.
 // n counts the levels that are left.
@@ -61,10 +70,16 @@ const RATIO_PARAMS = `${TREE_PARAMS}
 param shorter = 0.8 in 0.5..0.95 "Length ratio"`
 
 const PART_RULE = `// Branch(n, k, l, w) is the end of a branch that grows.
-//   n: the levels that are left      k: the parts that are left
-//   l: the length of the branch      w: the width
+//   n: the levels that are left
+//   k: the parts that are left
+//   l: the length of the branch
+//   w: the width
 Branch(n, k, l, w) : k > 0 ->
-  !(w) F(l / parts) +(0 ~ bend) &(0 ~ bend) Branch(n, k - 1, l, w)`
+  !(w)
+  F(l / parts)
+  +(0 ~ bend)
+  &(0 ~ bend)
+  Branch(n, k - 1, l, w)`
 
 const forkRule = (w: string) => `Branch(n, k, l, w) : k == 0 && n > 0 ->
   /(rand(0, 360))
@@ -81,26 +96,39 @@ const LEAF_AXIOM = `axiom: C(bark) Branch(levels, parts, 2, 0.2)`
 const ONE_LEAF = `// The last level. Put a leaf at the end of the branch.
 Branch(n, k, l, w) : k == 0 && n == 0 -> @Leaf(0.5)`
 
-const THREE_LEAVES = `// The last level. Put three leaves at the end of the branch.
+const THREE_LEAVES = `// The last level. Put three leaves at the end.
 Branch(n, k, l, w) : k == 0 && n == 0 ->
-  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ] /(120 ~ 30)
-  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ] /(120 ~ 30)
+  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ]
+  /(120 ~ 30)
+  [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ]
+  /(120 ~ 30)
   [ &(40 ~ 20) @Leaf(0.5 ~ 0.15) ]`
 
-const leafShape = (fill: string) => `shape Leaf(len) = petal(length: len, width: len * 0.45, tip: 0.9)
+const leafShape = (fill: string) => `shape Leaf(s) = petal(length: s, width: s * 0.45, tip: 0.9)
   fill ${fill}`
 
-const side = (roll: string) => `[ ${roll}+(fork) Branch(n - 1, parts, l * shorter, w * thinner) ]`
+/** A fill with a gradient along the leaf and a small random change. It is too long for one line. */
+const GRADIENT_FILL = `vary(
+      mix(darken(green, 0.14), lighten(green, 0.1), u),
+      0.05, 0.02, 14)`
+
+/** One side of a fork, in an alternative. `roll` is a module that comes before the turn, or an empty text. */
+const side = (roll: string) => `    [
+${roll ? `      ${roll}\n` : ''}      +(fork)
+      Branch(n - 1, parts, l * shorter, w * thinner)
+    ]`
 
 const chanceRule = (first: number) => `// A fork with two branches, or a fork with three branches.
 Branch(n, k, l, w) : k == 0 && n > 0 ->
-  | ${first}: /(rand(0, 360))
-       ${side('')}
-       ${side('/(180) ')}
-  | 1: /(rand(0, 360))
-       ${side('')}
-       ${side('/(120) ')}
-       ${side('/(240) ')}`
+  | ${first}:
+    /(rand(0, 360))
+${side('')}
+${side('/(180)')}
+  | 1:
+    /(rand(0, 360))
+${side('')}
+${side('/(120)')}
+${side('/(240)')}`
 
 const fullTree = (n: number, title: string, bendValue: string) => `${head(n, title)}
 seed 4
@@ -116,7 +144,7 @@ ${chanceRule(3)}
 
 ${THREE_LEAVES}
 
-${leafShape('vary(mix(darken(green, 0.14), lighten(green, 0.1), u), 0.05, 0.02, 14)')}
+${leafShape(GRADIENT_FILL)}
 `
 
 // ---- the lessons ----
@@ -131,10 +159,12 @@ param green = #7fb069 "Leaf color"
 
 axiom: Stem(2.4)
 
-// The block makes one part of the stem, with two leaves. It does this \`parts\` times.
-// i counts the parts: 0, 1, 2, …
+// The block makes one part of the stem, with two leaves.
+// It does this \`parts\` times. i counts the parts from 0.
 Stem(l) -> repeat(parts, i) {
-  !(0.05) F(l / parts) +(0 ~ bend)
+  !(0.05)
+  F(l / parts)
+  +(0 ~ bend)
   [ +(60) @Leaf(${size}) ]
   [ -(60) @Leaf(${size}) ]
 }
@@ -359,7 +389,7 @@ export const LESSONS: Lesson[] = [
     ],
     task: 'Make the fork with two branches more probable. Change its weight from `1` to `3`.',
     done: 'Change the seed to see different trees. Each seed selects a different alternative at each fork.',
-    start: `${head(14, 'Chance.')}\nseed 4\nsteps 60\nbackground #2b3640, #0e1418\n${LEAF_PARAMS}\n\n${LEAF_AXIOM}\n\n${PART_RULE}\n\n${chanceRule(1)}\n\n${THREE_LEAVES}\n\n${leafShape('vary(mix(darken(green, 0.14), lighten(green, 0.1), u), 0.05, 0.02, 14)')}\n`,
+    start: `${head(14, 'Chance.')}\nseed 4\nsteps 60\nbackground #2b3640, #0e1418\n${LEAF_PARAMS}\n\n${LEAF_AXIOM}\n\n${PART_RULE}\n\n${chanceRule(1)}\n\n${THREE_LEAVES}\n\n${leafShape(GRADIENT_FILL)}\n`,
     answer: fullTree(14, 'Chance.', '0 ~ bend'),
     check: (code) => new Set(code.match(/^\s*\|\s*[\d.]+\s*:/gm)?.map((w) => Number(w.replace(/[^\d.]/g, '')))).size >= 2,
   },
@@ -382,7 +412,7 @@ export const LESSONS: Lesson[] = [
     id: 'repeat',
     title: 'Repeat',
     text: [
-      'In lesson 6, a rule with a counter made a stem in parts. A `repeat` block does the same work in one line.',
+      'In lesson 6, a rule with a counter made a stem in parts. A `repeat` block is a shorter way to do the same work.',
       '`repeat(n) { … }` puts the modules between `{` and `}` in the string `n` times. Each time gets different random values. Thus each part of this stem has a different bend.',
       '`repeat(n, i) { … }` also gives a counter to the block. `i` is 0 the first time, then 1, and so on to `n - 1`. You can use `i` in each value in the block.',
       'There is one difference. A rule with a counter adds one part in each growth step. A `repeat` block makes all its parts in one step.',

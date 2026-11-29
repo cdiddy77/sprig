@@ -30,6 +30,8 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Code.** Edit the program. The picture updates a short time after you stop.
 - **Errors.** An error shows in the code and above the picture. The last good picture stays on the screen, dimmed.
 - **Sliders.** Each `param` line in the code makes a control. When you move a control, it writes the new value into the code. One slider drag is one undo step.
+- **Format.** The **Format** button below the code writes the program in the standard layout. See *The standard layout*.
+- **Wrap.** The **Wrap** button shows a long line on more than one line. With wrap off, the code scrolls sideways.
 - **Parts.** The **+ Part** button below the code puts a ready part in the program, for example a stem, a flower, or a full tree. See *Ready parts*.
 - **Seed.** The seed sets all random values. Use the arrows or **New** to change it. The seed sheet shows nine other seeds. Click a small picture to use its seed.
 - **Growth.** The play button below the picture shows the plant as it grows. Drag the slider to see a moment of the growth. The loop button repeats the growth. The speed menu changes the speed.
@@ -37,7 +39,7 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Share.** This button copies a link. The link has the full program in it.
 - **Menu.** Export a PNG file, an SVG file, a video, or a ZIP file of PNG frames. Open or save a program file. Set the delays.
 
-On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code. The arrow button at the end of the tabs makes the picture small, so the code gets more room. Push it again to make the picture large.
+On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code. The arrow button at the end of the tabs makes the picture small, so the code gets more room. Push it again to make the picture large. On a phone, **Format** and **Wrap** are in the menu, and wrap is on at the start.
 
 ## Motion
 
@@ -154,11 +156,15 @@ F -> FF
 ### Values with names
 
 ```
-param lean  = 58 in 20..85 "Spike angle"   // a slider with a range and a label
-param buds  = 7 in 3..12 step 1            // a slider for whole numbers
-param pink  = #f07a72                      // a color control
-param open  = true                         // a switch
-const half  = lean / 2                     // a value with no control
+// A slider with a range and a label.
+param lean = 58 in 20..85 "Spike angle"
+// A slider for whole numbers.
+param buds = 7 in 3..12 step 1
+// A color control, and a switch.
+param pink = #f07a72
+param open = true
+// A value with no control.
+const half = lean / 2
 palette violet = #ffe6f4, #a584fa @0.5, #3a2ad0
 ```
 
@@ -196,14 +202,24 @@ B ->
 param parts = 5 in 1..12 step 1
 param bend = 12 in 0..45
 
-// A stem in parts. Each part bends by a random angle from -bend to +bend.
-Stem(l, w) -> repeat(parts) { !(w) F(l / parts) +(0 ~ bend) &(0 ~ bend) }
+// A stem in parts. Each part bends by a random angle from
+// -bend to +bend.
+Stem(l, w) -> repeat(parts) {
+  !(w)
+  F(l / parts)
+  +(0 ~ bend)
+  &(0 ~ bend)
+}
 
 // A ring of n leaves.
 Whorl(n, s) -> repeat(n) { [ &(55) @Leaf(s) ] /(360 / n) }
 
 // A spiral of n leaves. i counts the leaves: 0, 1, 2, …
-Spiral(n, l, s) -> repeat(n, i) { F(l / n) /(golden) [ &(55) @Leaf(s * (1 - 0.6 * i / n)) ] }
+Spiral(n, l, s) -> repeat(n, i) {
+  F(l / n)
+  /(golden)
+  [ &(55) @Leaf(s * (1 - 0.6 * i / n)) ]
+}
 ```
 
 - Each time gets different random values. When `n` changes, the first parts keep their values.
@@ -212,6 +228,36 @@ Spiral(n, l, s) -> repeat(n, i) { F(l / n) /(golden) [ &(55) @Leaf(s * (1 - 0.6 
 - `n` can be a value with a fraction. `repeat(2.7)` makes 2 copies. A value below 1 makes none.
 - A block makes all its modules in one growth step. A rule with a counter adds one part in each step, so use that type of rule when you want to see the parts grow one after the other.
 - In a block, `{` and `}` are also the polygon symbols. sprig matches each `}` with the last `{` that is open.
+
+### The standard layout
+
+The **Format** button, or Shift+Alt+F in the editor, writes the program in the standard layout. All examples, lessons, and ready parts use this layout.
+
+- A line has a maximum of 60 characters.
+- A rule that fits on one line stays on one line.
+- A rule that is too long has one module on each line, with an indent.
+- The modules in a branch `[ ]`, a polygon `{ }`, or a `repeat` block get one more indent. Thus the indent shows the scope.
+- A branch or a block that fits on one line stays on one line.
+- Modules with no space between them stay together. Thus `F[+F]F[-F]F` stays as it is. Use this to keep modules on one line.
+- A rule with alternatives has one alternative on each line.
+- A long expression continues on the next line, but only between parentheses.
+- A long comment continues on the next line.
+
+```
+Branch(n, k, l, w) : k == 0 && n > 0 ->
+  /(rand(0, 360))
+  [ &(fork ~ 8) Branch(n - 1, parts, l * shorter, w) ]
+  [
+    /(180)
+    ^(fork ~ 8)
+    Branch(n - 1, parts, l * shorter, w * thinner)
+  ]
+```
+
+- The formatter changes only white space, parentheses that are not necessary, and the line breaks of comments. It does not change the picture: the random values stay the same.
+- One undo step puts the old layout back.
+- A statement with an error stays as it is. A statement with a comment in an expression also stays as it is.
+- The formatter cannot divide some lines, for example a `param` line with a long label. Then a message gives the number of long lines.
 
 ### Turtle symbols
 
@@ -244,7 +290,8 @@ A turtle reads the final string and draws the picture. The turtle moves in 3D. T
 A shape is a flat outline with a fill. The turtle puts it at its position, along its direction.
 
 ```
-shape Scale(len) = petal(length: len, width: len * 0.5, tip: 1, widest: 0.4)
+shape Scale(len) = petal(length: len, width: len * 0.5,
+    tip: 1, widest: 0.4)
   fill vary(violet(u), 0.03, 0.01, 8)
 
 shape Seed = ellipse(length: 0.4, width: 0.3)
@@ -300,7 +347,7 @@ Version 0.1 does not have these parts: leaves with veins, vein networks, and con
 
 ```
 src/core/      the language and the generation. Pure TypeScript, no browser code.
-  lang/        the parser and the syntax tree
+  lang/        the parser, the syntax tree, and the formatter
   eval.ts      expressions and random functions
   resolve.ts   parameters, palettes, settings, and checks
   derive.ts    the rewriting of the module string
@@ -312,7 +359,7 @@ src/worker/    the Web Worker that runs the core
 src/learn/     the lessons, the help texts, and the ready parts. No browser code.
 src/app/       the editor, the panel, the picture, the timeline, the seed sheet, the exports, the lesson panel, and the list of parts
 examples/      example programs
-tests/         tests for the core, the lessons, the help, and the ready parts
+tests/         tests for the core, the formatter, the lessons, the help, and the ready parts
 ```
 
 ## Sources

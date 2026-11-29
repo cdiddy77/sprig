@@ -36,6 +36,9 @@
             <button data-act="open">Open a file…</button>
             <button data-act="save">Save as a file</button>
             <hr />
+            <button data-act="format">Format the code</button>
+            <button data-act="wrap" id="menu-wrap">Wrap long lines</button>
+            <hr />
             <button data-act="lessons">Lessons</button>
             <button data-act="parts">Ready parts</button>
             <button data-act="reference">Symbols and functions</button>
@@ -53,7 +56,9 @@
         <div id="editor"></div>
         <div id="hintbar">
           <div id="hint" role="status"></div>
-          <button id="part-add" class="btn" title="Put a ready part in the program, for example a stem or a ring of leaves">+ Part</button>
+          <button id="format" class="btn bar-btn" title="Put the code in the standard layout: short lines, one module on each line, and an indent for each scope (Shift+Alt+F)">Format</button>
+          <button id="wrap" class="btn bar-btn" title="Show a long line on more than one line" aria-pressed="false">Wrap</button>
+          <button id="part-add" class="btn" title=""Put a ready part in the program, for example a stem or a ring of leaves">+ Part</button>
           <button id="hint-all" class="icon" title="Show all symbols and functions" aria-label="Show all symbols and functions">?</button>
         </div>
       </section>

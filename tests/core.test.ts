@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { fromRgb, mixColor, parseHex, rgbaToHex, toRgba } from '../src/core/color'
 import { modsToString } from '../src/core/derive'
 import type { ModuleExpr } from '../src/core/lang/ast'
+import { FORMAT_WIDTH, format, mapPosition, wrapComment } from '../src/core/lang/format'
 import { parse } from '../src/core/lang/parser'
 import { clearCaches, deriveSource, run } from '../src/core/run'
 import { sceneHash } from '../src/core/scene'
@@ -359,5 +360,249 @@ describe('repeat', () => {
   it('lets a rule continue after a block, and has alternatives after a block', () => {
     const src = 'seed 1\nsteps 1\naxiom: A\nA ->\n  | 1: repeat(2) { F }\n  | 0: repeat(3) { + }'
     expect(derived(src)).toBe('FF')
+  })
+})
+
+describe('format', () => {
+  const fmt = (src: string) => {
+    const r = format(src)
+    expect(r.ok).toBe(true)
+    return r.text
+  }
+  /** The formatter must not change the picture. */
+  const samePicture = (src: string) => {
+    const a = run(src)
+    const b = run(fmt(src))
+    expect(a.ok && b.ok).toBe(true)
+    expect(sceneHash(b.scene!)).toBe(sceneHash(a.scene!))
+  }
+  const longest = (text: string) => Math.max(...text.split('\n').map((l) => l.length))
+
+  it('keeps a short rule on one line, and makes the spaces regular', () => {
+    expect(fmt('axiom:   F\nF   ->  F [ +(  30 )  F ]   F\n')).toBe('axiom: F\nF -> F [ +(30) F ] F\n')
+    expect(fmt('param a=1 in 0..2   step 0.5 "A"\naxiom:F(a*2,1+a)')).toBe('param a = 1 in 0..2 step 0.5 "A"\naxiom: F(a * 2, 1 + a)\n')
+  })
+
+  it('puts one module on each line when a rule is too long for one line', () => {
+    const src = 'axiom: A(1, 0.1)\nA(l, w) -> !(w) F(l) [ &(45) B(l * 0.6, w * 0.7) ] /(137.5) A(l * 0.9, w * 0.7)\n'
+    expect(fmt(src)).toBe(
+      ['axiom: A(1, 0.1)', 'A(l, w) ->', '  !(w)', '  F(l)', '  [ &(45) B(l * 0.6, w * 0.7) ]', '  /(137.5)', '  A(l * 0.9, w * 0.7)', ''].join('\n'),
+    )
+  })
+
+  it('indents the modules of a branch and of a repeat block', () => {
+    const src = 'axiom: A\nA -> C(#888888) repeat(4, i) { F(1 + i) [ +(30 + i * 5) F(0.5) @Leaf(0.4 + 0.1 * i) /(90) @Leaf(0.4 + 0.1 * i) ] }\nshape Leaf(s) = petal(length: s)'
+    expect(fmt(src)).toBe(`axiom: A
+A ->
+  C(#888888)
+  repeat(4, i) {
+    F(1 + i)
+    [
+      +(30 + i * 5)
+      F(0.5)
+      @Leaf(0.4 + 0.1 * i)
+      /(90)
+      @Leaf(0.4 + 0.1 * i)
+    ]
+  }
+shape Leaf(s) = petal(length: s)
+`)
+    samePicture(src)
+  })
+
+  it('starts one long block on the line of the head', () => {
+    const src = 'axiom: repeat(6, i) { [ /(i * 60) &(40 + i) F(1) F(0.5 + i * 0.1) F(0.25) ] }'
+    expect(fmt(src)).toBe('axiom: repeat(6, i) {\n  [ /(i * 60) &(40 + i) F(1) F(0.5 + i * 0.1) F(0.25) ]\n}\n')
+  })
+
+  it('keeps modules together that have no space between them', () => {
+    expect(fmt('axiom: X\nX -> F-[[X]+X]+F[+FX]-X\nF -> FF\n')).toBe('axiom: X\nX -> F-[[X]+X]+F[+FX]-X\nF -> FF\n')
+    const long = 'axiom: F\nF -> ' + 'F[+F]F[-F]'.repeat(9) + '\n'
+    const out = fmt(long)
+    expect(longest(out)).toBeLessThanOrEqual(FORMAT_WIDTH)
+    expect(fmt(out)).toBe(out)
+    samePicture('steps 2\n' + long)
+  })
+
+  it('does not make a comment from two rolls', () => {
+    expect(fmt('axiom: F//F\n')).toBe('axiom: F/ /F\n')
+    // In a long string, the two rolls are on two lines. The text after `F(1) //` is a comment.
+    const out = fmt('axiom: F//F ' + 'F(1) '.repeat(14) + '//F\n')
+    expect(parse(out).program.axiom!.map((m) => m.name).join('')).toBe('F//F' + 'F'.repeat(14))
+    expect(out).toContain('  F/\n  /F\n')
+    expect(fmt(out)).toBe(out)
+  })
+
+  it('puts each alternative on its own line', () => {
+    expect(fmt('axiom: F\nF -> | 2 : F [ + F ] | 1:F\n')).toBe('axiom: F\nF ->\n  | 2: F [ + F ]\n  | 1: F\n')
+    const src = 'seed 3\nsteps 4\naxiom: F\nF -> | 2: F [ +(20 ~ 5) F ] [ -(20 ~ 5) F ] F(0.5 ~ 0.1) F(0.25) F(0.1) | 1: F\n'
+    expect(fmt(src)).toContain('  | 2:\n    F\n    [ +(20 ~ 5) F ]\n')
+    samePicture(src)
+  })
+
+  it('keeps the parentheses that the program needs, and the parentheses of the author', () => {
+    const src = 'axiom: F((1 + 2) * 3, 1 - (2 - 3), -(1 + 2), 2 ^ 3 ^ 2, (2 ^ 3) ^ 2, (-2) ^ 2, -2 ^ 2, (4 * 5) + 1, 1 ~ 2 + 3, (1 ~ 2) + 3, !(1 > 2) || 3 < 4)\n'
+    const out = fmt(src)
+    expect(out.replace(/\s+/g, ' ')).toBe(
+      'axiom: F((1 + 2) * 3, 1 - (2 - 3), -(1 + 2), 2 ^ 3 ^ 2, (2 ^ 3) ^ 2, (-2) ^ 2, -2 ^ 2, (4 * 5) + 1, 1 ~ 2 + 3, (1 ~ 2) + 3, !(1 > 2) || 3 < 4) ',
+    )
+    expect(longest(out)).toBeLessThanOrEqual(FORMAT_WIDTH)
+  })
+
+  it('divides a long expression only between parentheses', () => {
+    const src = 'param wind = 2\nparam levels = 4\nparam bend = 10\naxiom: A(1, 2)\nA(n, k) -> +((0 ~ bend) + wind * (1 - n / (levels + 1)) * sin(time * 80 + n * 60 + k * 25)) F\n'
+    const out = fmt(src)
+    expect(longest(out)).toBeLessThanOrEqual(FORMAT_WIDTH)
+    expect(out).toContain('A(n, k) ->\n  +((0 ~ bend) +\n')
+    samePicture(src)
+    // The value of a `param` is not between parentheses, so the line stays long.
+    const long = format('param speed = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16\naxiom: F(speed)\n')
+    expect(long.ok).toBe(true)
+    expect(long.long).toBe(1)
+  })
+
+  it('formats a palette and a shape', () => {
+    const src =
+      'param c = #6f4df0\npalette scale = #ffe6f4, mix(#ffffff, c, 0.12) @0.2, lighten(c, 0.16) @ 0.48, c @0.74, darken(c, 0.1)\naxiom: @Scale(1)\nshape Scale(len) = petal(length: len, width: len * 0.54, tip: 1, widest: 0.42) stroke #000000 width 0.01 fill vary(scale(u), 0.03, 0.01, 8)\n'
+    expect(fmt(src)).toBe(`param c = #6f4df0
+palette scale =
+  #ffe6f4,
+  mix(#ffffff, c, 0.12) @0.2,
+  lighten(c, 0.16) @0.48,
+  c @0.74,
+  darken(c, 0.1)
+axiom: @Scale(1)
+shape Scale(len) = petal(length: len, width: len * 0.54,
+    tip: 1, widest: 0.42)
+  stroke #000000 width 0.01
+  fill vary(scale(u), 0.03, 0.01, 8)
+`)
+    samePicture(src)
+  })
+
+  it('keeps the comments, and divides a long comment', () => {
+    const src = `// A title.
+// This comment is much longer than sixty characters, so the formatter divides it at a space.
+
+
+seed 2   // the seed
+axiom: A // start
+A -> F(1) // forward
+  // then a branch
+  [ +(30) F(0.5) ]
+  F(1)
+`
+    expect(fmt(src)).toBe(`// A title.
+// This comment is much longer than sixty characters, so the
+// formatter divides it at a space.
+
+seed 2 // the seed
+axiom: A // start
+A ->
+  F(1) // forward
+  // then a branch
+  [ +(30) F(0.5) ]
+  F(1)
+`)
+    samePicture(src)
+    expect(wrapComment('//   keep   this', 60)).toEqual(['//   keep   this'])
+    expect(wrapComment('// ' + 'x'.repeat(80), 60)).toEqual(['// ' + 'x'.repeat(80)])
+  })
+
+  it('puts a comment that does not fit at the end of a line before the statement', () => {
+    const out = fmt('param lean = 58 in 20..85 "Spike angle" // the angle from the main axis\naxiom: F(lean)\n')
+    expect(out).toBe('// the angle from the main axis\nparam lean = 58 in 20..85 "Spike angle"\naxiom: F(lean)\n')
+  })
+
+  it('leaves a statement as it is when a comment is in an expression', () => {
+    const src = 'axiom: F(1, // the length\n   2)   F\n'
+    expect(fmt(src)).toBe('axiom: F(1, // the length\n   2)   F\n')
+  })
+
+  it('leaves text with an error as it is, and formats the other statements', () => {
+    const src = 'steps   3\naxiom:   F\nparam  = 3\n  F   ->  F  F\n'
+    const r = format(src)
+    expect(r.ok).toBe(true)
+    expect(r.text).toBe('steps 3\naxiom: F\nparam  = 3\nF -> F F\n')
+    expect(parse(src).diagnostics.length).toBe(1)
+    expect(parse(r.text).diagnostics.map((d) => d.message)).toEqual(parse(src).diagnostics.map((d) => d.message))
+    expect(format('').text).toBe('')
+    expect(format('\n\n// only a comment\n\n').text).toBe('// only a comment\n')
+  })
+
+  it('gives the same random values when `|` (turn around) starts a line', () => {
+    // The parser examines `| -(20 ~ 5)` as a possible alternative. This must not use a number for `~`.
+    const one = 'seed 3\nsteps 3\naxiom: A\nA -> | -(20 ~ 15) F(1 ~ 0.5) [ +(40 ~ 20) A ] A\n'
+    const two = 'seed 3\nsteps 3\naxiom: A\nA ->\n  |\n  -(20 ~ 15) F(1 ~ 0.5) [ +(40 ~ 20) A ] A\n'
+    expect(sceneHash(run(two).scene!)).toBe(sceneHash(run(one).scene!))
+  })
+
+  it('does not change the random values of a program', () => {
+    samePicture(
+      'seed 9\nsteps 5\nparam bend = 20\naxiom: !(0.05) A(4)\nA(n) : n > 0 -> F(1 ~ 0.3) [ +(rand(10, 50)) /(pick(0, 90, 180)) A(n - 1) ] [ -(30 ~ 8) C(vary(#7fb069, 0.1, 0.05, 20)) A(n - 1) ] &(gauss(0, bend)) A(n - 1)\n',
+    )
+  })
+
+  it('leaves each example as it is, and no line of an example is too long', () => {
+    const dir = join(__dirname, '..', 'examples')
+    for (const file of readdirSync(dir)) {
+      const src = readFileSync(join(dir, file), 'utf8')
+      const r = format(src)
+      expect(r.ok, file).toBe(true)
+      expect(r.text, file).toBe(src)
+      expect(longest(src), file).toBeLessThanOrEqual(FORMAT_WIDTH)
+    }
+  })
+
+  it('leaves the code in the README as it is', () => {
+    const readme = readFileSync(join(__dirname, '..', 'README.md'), 'utf8')
+    // A block with no language name is sprig code, if the parser can read it.
+    const blocks: string[] = []
+    let inBlock = false
+    let lines: string[] | null = null
+    for (const line of readme.split('\n')) {
+      if (!line.startsWith('```')) lines?.push(line)
+      else if (!inBlock) {
+        inBlock = true
+        lines = line === '```' ? [] : null
+      } else {
+        const code = lines ? lines.join('\n') + '\n' : ''
+        if (code && parse(code).diagnostics.length === 0) blocks.push(code)
+        inBlock = false
+        lines = null
+      }
+    }
+    expect(blocks.length).toBeGreaterThanOrEqual(6)
+    for (const code of blocks) {
+      expect(format(code).text).toBe(code)
+      expect(longest(code)).toBeLessThanOrEqual(FORMAT_WIDTH)
+    }
+  })
+
+  it('gives the same result for an example with other white space', () => {
+    const dir = join(__dirname, '..', 'examples')
+    for (const file of readdirSync(dir)) {
+      const src = readFileSync(join(dir, file), 'utf8')
+      // Put more spaces in the code, but not in a comment or in a label.
+      const wide = src
+        .split('\n')
+        .map((line) => {
+          if (line.trim().startsWith('//')) return line
+          const quote = line.indexOf('"')
+          const code = quote < 0 ? line : line.slice(0, quote)
+          return code.replace(/ /g, '   ') + '  ' + (quote < 0 ? '' : line.slice(quote))
+        })
+        .join('\n\n\n')
+      expect(fmt(wide).replace(/\n\n/g, '\n'), file).toBe(src.replace(/\n\n/g, '\n'))
+    }
+  })
+
+  it('finds the position of the cursor in the new text', () => {
+    const before = 'axiom:   F\nF   ->  F [ +(  30 )  F ]   F\n'
+    const after = fmt(before)
+    const at = before.indexOf('30')
+    expect(after.slice(mapPosition(before, after, at)).startsWith('30')).toBe(true)
+    expect(mapPosition(before, after, 0)).toBe(0)
+    expect(mapPosition(before, after, before.length)).toBe(after.trimEnd().length)
   })
 })
