@@ -18,7 +18,8 @@ const TYPING_PAUSE = 500
 
 /**
  * Where a change comes from. The app runs a `user` change after a delay and each
- * other change at once. `undo` is an undo step or a redo step.
+ * other change at once. `load` is a different program in the editor, with a new
+ * history. `undo` is an undo step or a redo step.
  */
 export type Origin = 'user' | 'panel' | 'load' | 'undo'
 
@@ -62,16 +63,6 @@ export function writeSpec(from: number, to: number, text: string, mode: WriteMod
 
 /** Closes the step that is open. The next change starts a new step. */
 export const closeSpec = (): TransactionSpec => ({ annotations: isolateHistory.of('full') })
-
-/** A new program in the editor, for example an example or a lesson. This is one undo step. */
-export function loadSpec(state: EditorState, text: string): TransactionSpec {
-  return {
-    changes: { from: 0, to: state.doc.length, insert: text },
-    annotations: [originNote.of('load'), isolateHistory.of('full')],
-    selection: { anchor: 0 },
-    scrollIntoView: true,
-  }
-}
 
 /** The origin of a group of transactions. */
 export function originOf(transactions: readonly Transaction[]): Origin {

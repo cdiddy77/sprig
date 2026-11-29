@@ -2,6 +2,7 @@
 
 const DRAFT = 'sprig.draft'
 const BACKUP = 'sprig.backup'
+const CURRENT = 'sprig.current'
 const SETTINGS = 'sprig.settings'
 const LESSONS = 'sprig.lessons'
 
@@ -19,7 +20,7 @@ export interface Settings {
 const DEFAULTS: Settings = { runDelay: 120, writeDelay: 0, wrap: null, split: null }
 
 // A browser can refuse storage, for example in a private window. The app must work then too.
-function read(key: string): string | null {
+export function read(key: string): string | null {
   try {
     return localStorage.getItem(key)
   } catch {
@@ -27,18 +28,38 @@ function read(key: string): string | null {
   }
 }
 
-function write(key: string, value: string): void {
+/** Returns false if the browser did not keep the value. The app continues without it. */
+export function write(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function remove(key: string): void {
+  try {
+    localStorage.removeItem(key)
   } catch {
     // No storage: the app continues without it.
   }
 }
 
+/** The draft is the text in the editor. The app saves it a short time after each change. */
 export const loadDraft = () => read(DRAFT)
 export const saveDraft = (text: string) => write(DRAFT, text)
-export const loadBackup = () => read(BACKUP)
-export const saveBackup = (text: string) => write(BACKUP, text)
+
+/** The id of the creation that is open. Null if the program in the editor is not a creation yet. */
+export const loadCurrent = () => read(CURRENT)
+export const saveCurrent = (id: string | null) => (id === null ? remove(CURRENT) : void write(CURRENT, id))
+
+/** An old version of the app kept one program as "My last draft". This returns that program one time, then removes it. */
+export function takeBackup(): string | null {
+  const text = read(BACKUP)
+  if (text !== null) remove(BACKUP)
+  return text
+}
 
 export function loadSettings(): Settings {
   try {

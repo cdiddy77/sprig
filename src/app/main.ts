@@ -7,21 +7,23 @@ import { parse } from '../core/lang/parser'
 import type { ParamDecl } from '../core/lang/ast'
 import type { ParamValue } from '../core/resolve'
 import type { RunResult } from '../core/run'
-import type { Bounds } from '../core/scene'
+import type { Bounds, Scene } from '../core/scene'
 import { growthBounds } from '../render/canvas'
 import { toSvg } from '../render/svg'
 import type { Request, Response } from '../worker/protocol'
 import { describeAt } from '../learn/help'
 import { LESSONS, stripComments } from '../learn/lessons'
 import { insertPart } from '../learn/parts'
+import { Creations, STARTER } from './creations'
 import { createEditor, type Origin } from './editor'
 import { exportFrames, exportVideo, type AnimationPlan } from './export'
+import { Gallery, makeThumb } from './gallery'
 import { LessonPanel, fillReference, inline, makeParts, showHint } from './learn'
 import { Panel, type Phase } from './panel'
 import { Runner } from './runner'
 import { SeedSheet } from './seeds'
 import { makeSplit } from './split'
-import { decodeLink, download, encodeLink, loadBackup, loadDraft, loadLessonState, loadSettings, saveBackup, saveDraft, saveLessonState, saveSettings } from './storage'
+import { decodeLink, download, encodeLink, loadCurrent, loadDraft, loadLessonState, loadSettings, read, saveCurrent, saveDraft, saveLessonState, saveSettings, takeBackup, write } from './storage'
 import { Viewport } from './viewport'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -37,8 +39,11 @@ const examples = Object.entries(files)
     title: /^\/\/\s*(.+?)(?:\.\s|\.?$)/m.exec(source)?.[1] ?? path,
   }))
   .sort((a, b) => Number(b.id === 'bromeliad') - Number(a.id === 'bromeliad') || a.title.localeCompare(b.title))
-/** True if the text is an example or a lesson program with no change. Then the app does not keep a copy of it. */
-const isExample = (text: string) => examples.some((e) => e.source === text) || LESSONS.some((l) => l.start === text || l.answer === text)
+/** True if the text is an example, a lesson program, or the start program, with no change. Then the app does not keep it as a creation. */
+const isExample = (text: string) => text === STARTER || examples.some((e) => e.source === text) || LESSONS.some((l) => l.start === text || l.answer === text)
+
+/** The app saves the creation that is open after this time, in minutes. It also saves when the user opens a different program. */
+const SAVE_MINUTES = 5
 
 /** The time for the growth of the full plant at speed 1, in seconds. */
 const GROWTH_SECONDS = 6
@@ -49,16 +54,35 @@ async function main(): Promise<void> {
   const settings = loadSettings()
   const linked = await decodeLink(location.hash)
   const draft = loadDraft()
+  const lessonState = loadLessonState()
+  const creations = new Creations({ read, write })
+  // An old version of the app kept one program as "My last draft". It is a creation now.
+  const old = takeBackup()
+  if (old?.trim() && !isExample(old)) creations.save(null, old, null)
+  /** The id of the creation that is open. Null if the program in the editor is not a creation yet. */
+  let currentId = loadCurrent()
+  if (currentId !== null && !creations.get(currentId)) currentId = null
   if (linked !== null) {
-    // A link replaces the draft. Keep the draft, so the user does not lose work.
-    if (draft && draft !== linked && !isExample(draft)) saveBackup(draft)
+    // A link opens a new creation. Keep the draft first, so the user does not lose work.
+    // The code of a lesson is an exercise, and the app does not keep it.
+    if (draft !== null && draft !== linked && lessonState.at === null && (currentId !== null || (draft.trim() && !isExample(draft)))) creations.save(currentId, draft, null)
+    currentId = null
+    saveCurrent(null)
     history.replaceState(null, '', location.pathname + location.search)
   }
+  const firstText = linked ?? draft ?? (currentId !== null ? creations.get(currentId)?.source : undefined) ?? examples[0].source
 
   // ---- state ----
 
   /** The last run with no error. */
   let good: RunResult | null = null
+  /** The last picture of the full plant of the program in the editor. The small picture of the creation comes from it. */
+  let thumbScene: Scene | null = null
+  /** The program and the picture of the last save of the creation. With no change, the app does not save again. */
+  let savedText: string | null = currentId !== null && creations.get(currentId)?.source === firstText ? firstText : null
+  let savedScene: Scene | null = null
+  /** True after the app told the user that the storage is full. */
+  let fullWarned = false
   let seed = 1
   /** The bounds and the step count of the full plant. The picture keeps these bounds during an animation. */
   let fullBounds: Bounds | null = null
@@ -99,7 +123,6 @@ async function main(): Promise<void> {
   window.addEventListener('pointerdown', () => (pointerDown = true), true)
   window.addEventListener('pointerup', () => (pointerDown = false), true)
   window.addEventListener('pointercancel', () => (pointerDown = false), true)
-  const lessonState = loadLessonState()
   const lessonsDone = new Set(lessonState.done)
 
   // ---- parts ----
@@ -123,7 +146,7 @@ async function main(): Promise<void> {
   })
   const editor = createEditor(
     $('editor'),
-    linked ?? draft ?? examples[0].source,
+    firstText,
     {
       onChange: onDocChange,
       onCursor: (pos) => showHint(hint, describeAt(editor.getDoc(), pos)),
@@ -192,6 +215,7 @@ async function main(): Promise<void> {
       }
       good = r
       seed = r.seed
+      if (fresh && req.grow === undefined) thumbScene = r.scene
       // While the plant grows, the camera starts closer and moves out.
       const area = fullBounds ?? r.scene.bounds
       viewport.setScene(r.scene, req.grow === undefined ? area : growthBounds(r.scene.bounds, area))
@@ -422,14 +446,20 @@ async function main(): Promise<void> {
 
   // ---- documents ----
 
-  /** Puts a program in the editor. With `keep`, the app saves the old program as "My last draft". */
-  function loadDoc(text: string, keep = true): void {
-    const current = editor.getDoc()
-    if (current === text) return
-    if (keep && !isExample(current)) {
-      saveBackup(current)
-      fillExamples()
-    }
+  /**
+   * Puts a different program in the editor. `id` is the creation that the program
+   * is, or null if it is not a creation yet. With `keep`, the app saves the
+   * creation that was open first. The undo history starts again.
+   */
+  function loadDoc(text: string, id: string | null = null, keep = true): void {
+    if (keep) saveCreation()
+    currentId = id
+    saveCurrent(id)
+    // The list has the program of a creation already.
+    savedText = id === null ? null : text
+    savedScene = null
+    if (editor.getDoc() === text) return
+    thumbScene = null
     stopPlay()
     clock = 0
     overrides = {}
@@ -440,16 +470,79 @@ async function main(): Promise<void> {
     editor.setDoc(text)
   }
 
-  function fillExamples(): void {
-    select.replaceChildren(new Option('Examples…', '', true, true), ...examples.map((e) => new Option(e.title, e.id)))
-    if (loadBackup()) select.append(new Option('My last draft', '#backup'))
-  }
-
+  select.replaceChildren(new Option('Examples…', '', true, true), ...examples.map((e) => new Option(e.title, e.id)))
   select.onchange = () => {
-    const text = select.value === '#backup' ? loadBackup() : examples.find((e) => e.id === select.value)?.source
+    const text = examples.find((e) => e.id === select.value)?.source
     if (text) leaveLessons(text)
     select.value = ''
   }
+
+  // ---- creations ----
+  //
+  // A creation is a program that the user made or changed. The app keeps all
+  // creations in the storage of the browser. The draft has the text of each key
+  // press. The list of creations gets the program and its small picture less often.
+
+  /** Saves the program in the editor as a creation, if it has a change. */
+  function saveCreation(): void {
+    // The code of a lesson is an exercise, and the app does not keep it.
+    if (lessonAt !== null) return
+    const text = editor.getDoc()
+    if (text === savedText && thumbScene === savedScene) return
+    // An example with no change is not a creation.
+    if (currentId === null && (!text.trim() || isExample(text))) return
+    const id = creations.save(currentId, text, thumbScene && thumbScene !== savedScene ? makeThumb(thumbScene) : null)
+    if (id === null) {
+      if (!fullWarned) toast('The browser has no more room for creations. Open the list of creations and remove some of them.')
+      fullWarned = true
+      return
+    }
+    fullWarned = false
+    currentId = id
+    saveCurrent(id)
+    savedText = text
+    savedScene = thumbScene
+  }
+
+  const gallery = new Gallery($<HTMLDialogElement>('gallery'), {
+    open(id) {
+      const item = creations.get(id)
+      if (!item) return toast('This creation is not in the storage of the browser.')
+      if (id === currentId && lessonAt === null) return
+      leaveLessons(item.source, id)
+      creations.touch(id)
+    },
+    remove(id) {
+      creations.remove(id)
+      // When the creation that is open goes away, a new creation starts.
+      if (id === currentId) loadDoc(STARTER, null, false)
+      gallery.show(creations.list(), lessonAt === null ? currentId : null)
+    },
+    create: newCreation,
+  })
+
+  function newCreation(): void {
+    leaveLessons(STARTER)
+    // On a phone, the focus opens the keyboard, and the keyboard hides the picture.
+    if (!phone.matches) editor.focus()
+  }
+
+  function showCreations(): void {
+    // The list must have the last changes of the creation that is open.
+    saveCreation()
+    gallery.show(creations.list(), lessonAt === null ? currentId : null)
+  }
+
+  $('new').onclick = newCreation
+  $('creations').onclick = showCreations
+  window.setInterval(saveCreation, SAVE_MINUTES * 60 * 1000)
+  // The user can close the page at any time. Save when the page goes out of view.
+  const saveAll = () => {
+    saveDraft(editor.getDoc())
+    saveCreation()
+  }
+  window.addEventListener('pagehide', saveAll)
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveAll())
 
   // ---- lessons ----
 
@@ -474,8 +567,8 @@ async function main(): Promise<void> {
 
   function openLesson(index: number): void {
     const lesson = LESSONS[Math.max(0, Math.min(LESSONS.length - 1, index))]
-    // The code of a lesson is an exercise. Only keep a copy of the program from before the lessons.
-    loadDoc(lesson.start, lessonAt === null)
+    // The code of a lesson is an exercise. Only save the creation from before the lessons.
+    loadDoc(lesson.start, null, lessonAt === null)
     lessonAt = LESSONS.indexOf(lesson)
     lessons.show(lessonAt, lessonsDone)
     document.body.dataset.tab = 'code'
@@ -488,11 +581,11 @@ async function main(): Promise<void> {
     saveLessons()
   }
 
-  /** Opens a program that is not a lesson. */
-  function leaveLessons(text: string): void {
+  /** Opens a program that is not a lesson. `id` is the creation that the program is, or null. */
+  function leaveLessons(text: string, id: string | null = null): void {
     const inLesson = lessonAt !== null
     if (inLesson) closeLessons()
-    loadDoc(text, !inLesson)
+    loadDoc(text, id, !inLesson)
   }
 
   /** Opens the lesson that the user was in, or the first lesson that is not done. */
@@ -522,7 +615,7 @@ async function main(): Promise<void> {
   // ---- undo and redo ----
   //
   // The code is the only record of the program. A slider, a seed button, the
-  // formatter, a ready part, and a new example all write to the code. Thus one
+  // formatter, and a ready part all write to the code. Thus one
   // history has all the changes, and the keys work in all parts of the app.
 
   function showHistory(undo: number, redo: number): void {
@@ -650,6 +743,10 @@ async function main(): Promise<void> {
       download(name + '.svg', toSvg(good.scene, { width: Math.round(width), height: Math.round(height) }), 'image/svg+xml')
     } else if (act === 'video' || act === 'frames') {
       await exportAnimation(act)
+    } else if (act === 'new') {
+      newCreation()
+    } else if (act === 'creations') {
+      showCreations()
     } else if (act === 'open') {
       $('file').click()
     } else if (act === 'save') {
@@ -701,7 +798,6 @@ async function main(): Promise<void> {
   window.addEventListener('resize', scheduleSheet)
   $('fit').onclick = () => viewport.reset()
 
-  fillExamples()
   // After a reload, the user is in the same lesson, with the same code.
   const savedLesson = LESSONS.findIndex((l) => l.id === lessonState.at)
   if (savedLesson >= 0 && linked === null && draft !== null) {
