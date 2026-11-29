@@ -79,7 +79,8 @@ const theme = EditorView.theme(
     '&.cm-focused': { outline: 'none' },
     '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: '#2c4338' },
     '.cm-gutters': { backgroundColor: '#111916', color: '#52655b', border: 'none' },
-    '.cm-activeLine': { backgroundColor: '#161f1b' },
+    // The selection is in a layer below the text. An opaque color here would hide the selection on the line of the cursor.
+    '.cm-activeLine': { backgroundColor: 'rgb(255 255 255 / 0.03)' },
     '.cm-activeLineGutter': { backgroundColor: '#161f1b', color: '#8a9e93' },
     '.cm-matchingBracket': { backgroundColor: '#35503f', outline: 'none' },
     '.cm-tooltip': { backgroundColor: '#17211c', border: '1px solid #24332b', borderRadius: '6px' },
