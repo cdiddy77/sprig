@@ -32,6 +32,7 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Sliders.** Each `param` line in the code makes a control. When you move a control, it writes the new value into the code. One slider drag is one undo step.
 - **Format.** The **Format** button below the code writes the program in the standard layout. See *The standard layout*.
 - **Wrap.** The **Wrap** button shows a long line on more than one line. With wrap off, the code scrolls sideways.
+- **Divider.** Drag the line between the code and the picture to change the width of the code. A double-click gives the default width again. The width stays after a reload.
 - **Parts.** The **+ Part** button below the code puts a ready part in the program, for example a stem, a flower, or a full tree. See *Ready parts*.
 - **Seed.** The seed sets all random values. Use the arrows or **New** to change it. The seed sheet shows nine other seeds. Click a small picture to use its seed.
 - **Growth.** The play button below the picture shows the plant as it grows. Drag the slider to see a moment of the growth. The loop button repeats the growth. The speed menu changes the speed.
@@ -39,7 +40,7 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Share.** This button copies a link. The link has the full program in it.
 - **Menu.** Export a PNG file, an SVG file, a video, or a ZIP file of PNG frames. Open or save a program file. Set the delays.
 
-On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code. The arrow button at the end of the tabs makes the picture small, so the code gets more room. Push it again to make the picture large. On a phone, **Format** and **Wrap** are in the menu, and wrap is on at the start.
+On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code. The arrow button at the end of the tabs makes the picture small, so the code gets more room. Push it again to make the picture large. On a phone, **Format** and **Wrap** are in the menu, and wrap is on at the start. A phone has no divider, because the tabs select the code or the picture.
 
 ## Motion
 

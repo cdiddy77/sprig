@@ -612,6 +612,17 @@ Limits:
 
 Tests: 63 new tests. The formatter has tests for each rule of the layout, for comments, for errors, and for the random values. A random test makes 600 programs and examines three properties: the result is the same program, a second run changes nothing, and the white space of the source does not change the result. Claude tested the button, the keys, the menu items, and the wrap mode by hand in a browser at desktop and phone sizes.
 
+### 5.10 Status of the divider and of undo (2026-11-29)
+
+**The divider.** The owner asked for a divider between the code and the picture that the user can drag. It is built (`src/app/split.ts`).
+
+- The divider is a column of the page grid, between the code and the picture. A drag changes the width of the code. The controls keep their width.
+- The app keeps the width as a part of the window width, from 0 to 1. Thus the layout stays in proportion when the window changes its size.
+- The style sheet keeps a minimum of 240 pixels for the code and for the picture. The app reads the result from the layout and saves that value.
+- A double-click, or the Enter key, gives the default width again. The arrow keys, Home, and End move the divider when it has the focus.
+- When the code is narrow, the help text below the code gets its own line, above the buttons.
+- A phone has no divider. The tabs select the code or the picture there, and the arrow button changes the size of the picture.
+
 ### 5.3 Risks
 
 - **The picture quality depends on render details:** stroke taper, joins, halos, and the overlap order. Plan time to adjust these.
