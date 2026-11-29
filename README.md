@@ -30,6 +30,7 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Code.** Edit the program. The picture updates a short time after you stop.
 - **Errors.** An error shows in the code and above the picture. The last good picture stays on the screen, dimmed.
 - **Sliders.** Each `param` line in the code makes a control. When you move a control, it writes the new value into the code. One slider drag is one undo step.
+- **Undo and redo.** The two arrow buttons at the top take back the last change to the program, or do it again. The keys are Cmd+Z and Shift+Cmd+Z on a Mac, and Ctrl+Z and Ctrl+Y on other computers. The keys work in all parts of the app, not only in the code. The app keeps a minimum of 100 steps. One step is one action: one slider drag, one new seed, one **Format**, one ready part, one new example, or some text from the keyboard.
 - **Format.** The **Format** button below the code writes the program in the standard layout. See *The standard layout*.
 - **Wrap.** The **Wrap** button shows a long line on more than one line. With wrap off, the code scrolls sideways.
 - **Divider.** Drag the line between the code and the picture to change the width of the code. A double-click gives the default width again. The width stays after a reload.
@@ -40,7 +41,7 @@ The dev server accepts requests through `tailscale serve`. Thus you can open it 
 - **Share.** This button copies a link. The link has the full program in it.
 - **Menu.** Export a PNG file, an SVG file, a video, or a ZIP file of PNG frames. Open or save a program file. Set the delays.
 
-On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code. The arrow button at the end of the tabs makes the picture small, so the code gets more room. Push it again to make the picture large. On a phone, **Format** and **Wrap** are in the menu, and wrap is on at the start. A phone has no divider, because the tabs select the code or the picture.
+On a phone, the picture stays at the top. Tabs below it show the controls, the seed sheet, or the code. The arrow button at the end of the tabs makes the picture small, so the code gets more room. Push it again to make the picture large. On a phone, **Format** and **Wrap** are in the menu, and wrap is on at the start. A phone has no divider, because the tabs select the code or the picture. The undo and redo buttons are in the line of the tabs.
 
 ## Motion
 

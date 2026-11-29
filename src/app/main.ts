@@ -89,8 +89,10 @@ async function main(): Promise<void> {
   /** Values from the panel that are not in the code yet. Only in use when the write delay is not 0. */
   let overrides: Record<string, ParamValue> = {}
   const pending = new Map<string, string>()
-  /** The parameter that the user drags now, and its text before the drag. */
-  let drag: { name: string; original: string } | null = null
+  /** The name of the parameter that the user drags now. The changes of one drag are one undo step. */
+  let drag: string | null = null
+  /** True while a slider writes to the code. Each other change to the code ends the step of the drag. */
+  let sliderWrite = false
   /** The lesson that is open, as an index of `LESSONS`. Null if the lessons are closed. */
   let lessonAt: number | null = null
   let pointerDown = false
@@ -127,6 +129,7 @@ async function main(): Promise<void> {
       onCursor: (pos) => showHint(hint, describeAt(editor.getDoc(), pos)),
       onFocus: makeRoom,
       onFormat: formatCode,
+      onHistory: showHistory,
     },
     settings.wrap ?? phone.matches,
   )
@@ -153,6 +156,7 @@ async function main(): Promise<void> {
   const keyOf = (req: Extract<Request, { kind: 'run' }>) => JSON.stringify(req.overrides ?? {}) + req.source
 
   function onDocChange(origin: Origin): void {
+    if (!sliderWrite) drag = null
     // The number of steps can be different now, so show the full plant.
     growT = null
     if (playing && !usesTime) stopPlay()
@@ -260,27 +264,18 @@ async function main(): Promise<void> {
     const decl = findParam(name)
     if (!decl) return toast(`The code has no parameter with the name "${name}".`)
     const span = decl.value.span
-    const now = editor.getDoc().slice(span.from, span.to)
+    const changed = editor.getDoc().slice(span.from, span.to) !== text
+    // All the values of one drag go into one undo step. The first value starts the step, and each next value joins it.
+    const dragged = drag === name
+    sliderWrite = true
+    if (changed) editor.replace(span.from, span.to, text, dragged ? 'join' : phase === 'drag' ? 'start' : 'step')
     if (phase === 'drag') {
-      if (drag?.name !== name) drag = { name, original: now }
-      if (now !== text) editor.replace(span.from, span.to, text, 'drag')
-      return
-    }
-    if (drag?.name === name) {
-      // The changes during the drag are not in the undo history. Put the first value
-      // back, then write the last value. Thus one drag is one undo step.
-      const original = drag.original
+      if (changed) drag = name
+    } else {
+      if (dragged) editor.closeStep()
       drag = null
-      if (original === text) {
-        if (now !== text) editor.replace(span.from, span.to, text, 'drag')
-        return
-      }
-      editor.replace(span.from, span.to, original, 'quiet')
-      const again = findParam(name)!.value.span
-      editor.replace(again.from, again.to, text, 'history')
-    } else if (now !== text) {
-      editor.replace(span.from, span.to, text, 'history')
     }
+    sliderWrite = false
   }
 
   function onSeed(next: number): void {
@@ -288,11 +283,11 @@ async function main(): Promise<void> {
     const text = String(Math.max(0, Math.floor(next)))
     const decl = parse(doc).program.seed
     if (decl) {
-      if (doc.slice(decl.span.from, decl.span.to) !== text) editor.replace(decl.span.from, decl.span.to, text, 'history')
+      if (doc.slice(decl.span.from, decl.span.to) !== text) editor.replace(decl.span.from, decl.span.to, text, 'step')
     } else {
       // The program has no `seed` line. Add one, after the version line if there is one.
       const at = /^\s*sprig[^\n]*\n/.exec(doc)?.[0].length ?? 0
-      editor.replace(at, at, `seed ${text}\n`, 'history')
+      editor.replace(at, at, `seed ${text}\n`, 'step')
     }
   }
 
@@ -510,7 +505,7 @@ async function main(): Promise<void> {
 
   /** Replaces the full program as one undo step. */
   function replaceAll(text: string): void {
-    if (editor.getDoc() !== text) editor.replace(0, editor.getDoc().length, text, 'history')
+    if (editor.getDoc() !== text) editor.replace(0, editor.getDoc().length, text, 'step')
   }
 
   function checkTask(source: string, result: RunResult): void {
@@ -523,6 +518,54 @@ async function main(): Promise<void> {
   }
 
   $('learn').onclick = resumeLessons
+
+  // ---- undo and redo ----
+  //
+  // The code is the only record of the program. A slider, a seed button, the
+  // formatter, a ready part, and a new example all write to the code. Thus one
+  // history has all the changes, and the keys work in all parts of the app.
+
+  function showHistory(undo: number, redo: number): void {
+    for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-history]')) {
+      button.disabled = (button.dataset.history === 'undo' ? undo : redo) === 0
+    }
+  }
+
+  /** Takes back the last change to the program, or does it again. */
+  function stepHistory(kind: 'undo' | 'redo'): void {
+    // A value from the panel that is not in the code yet goes into the code first.
+    flushPending()
+    drag = null
+    const done = kind === 'undo' ? editor.undo() : editor.redo()
+    if (!done) toast(kind === 'undo' ? 'There is no change to undo.' : 'There is no change to redo.')
+  }
+
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-history]')) {
+    const kind = button.dataset.history as 'undo' | 'redo'
+    const keys = kind === 'undo' ? (mac ? '⌘Z' : 'Ctrl+Z') : mac ? '⇧⌘Z' : 'Ctrl+Y'
+    button.title = `${kind === 'undo' ? 'Undo the last change to the program' : 'Redo the change that you took back'} (${keys})`
+    button.onclick = () => stepHistory(kind)
+  }
+
+  /** True if the element is a field for text. The browser has its own undo for the text in a field. */
+  const isTextField = (el: Element) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['range', 'checkbox', 'color', 'button', 'file'].includes(el.type))
+
+  // The editor has these keys when it has the focus. This makes them work in the other parts of the app.
+  window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.altKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return
+    const key = e.key.toLowerCase()
+    const kind = key === 'z' ? (e.shiftKey ? 'redo' : 'undo') : key === 'y' && !e.shiftKey ? 'redo' : null
+    const target = e.target as Element
+    if (!kind || target.closest('.cm-editor') || document.querySelector('dialog[open]')) return
+    if (isTextField(target)) {
+      // A field in the panel writes to the code, so the history of the program is correct there.
+      if (!target.closest('#side')) return
+      ;(target as HTMLElement).blur()
+    }
+    e.preventDefault()
+    stepHistory(kind)
+  })
 
   // ---- the layout of the code ----
 

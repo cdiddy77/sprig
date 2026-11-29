@@ -623,6 +623,25 @@ Tests: 63 new tests. The formatter has tests for each rule of the layout, for co
 - When the code is narrow, the help text below the code gets its own line, above the buttons.
 - A phone has no divider. The tabs select the code or the picture there, and the arrow button changes the size of the picture.
 
+**Undo and redo.** The owner asked for undo and redo with many levels, and said that 100 levels are sufficient. It is built (`src/app/changes.ts`).
+
+- The code is the only record of a program. A slider, a seed button, the formatter, a ready part, and a new example all write to the code. Thus the history of the code is the history of the full program.
+- The editor had an undo history before, but only the keys in the code view used it. The app now has an **Undo** button and a **Redo** button, and the keys work in all parts of the app.
+- The history keeps a minimum of 100 steps.
+- One action is one step. Two seed changes that are near in time are two steps. Text from the keyboard joins into one step until the typist stops for 0.5 seconds.
+- On a phone, the two buttons are in the line of the tabs. Thus they are there for the controls, the seeds, and the code.
+- In a text field outside the panel, the keys do the undo of the browser for that field.
+
+**A fault in the old slider code, found by a new test.** A drag wrote its values to the code without a record in the history, and wrote the last value as one step. A change with no record damaged an older step that changed the same text. Thus two changes to one slider, and then two undo steps, put wrong text in the code. Now all the values of a drag go into the history, and they join into one step. No change by the app is outside the history.
+
+Limits:
+
+- The history does not stay after a reload of the page.
+- Undo changes the program only. It does not change the view of the picture, the lesson that is open, or the settings.
+- A drag that ends at its first value leaves one step that changes nothing.
+
+Tests: 10 new tests for the history, with the editor state and no view. They examine 100 steps back and forward, one step for each action, one step for a drag, many drags of one slider, the pause of the typist, and the origin of each change. Claude tested the buttons and the keys by hand in a browser at desktop and phone sizes.
+
 ### 5.3 Risks
 
 - **The picture quality depends on render details:** stroke taper, joins, halos, and the overlap order. Plan time to adjust these.

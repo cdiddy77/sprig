@@ -120,6 +120,37 @@ select:hover {
   outline-offset: 1px;
 }
 
+/* ---- undo and redo ---- */
+
+.hist {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.hist:hover {
+  border-color: #3a5146;
+}
+
+.hist:disabled {
+  opacity: 0.35;
+  cursor: default;
+  border-color: var(--line);
+}
+
+/* The two buttons are a pair. */
+.hist + .hist {
+  margin-left: -6px;
+}
+
 #menu {
   position: relative;
 }
@@ -979,7 +1010,7 @@ input[type='range'] {
   #tabs {
     grid-area: tabs;
     display: grid;
-    grid-template-columns: repeat(3, 1fr) 48px;
+    grid-template-columns: repeat(3, 1fr) 42px 42px 48px;
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
     background: var(--panel);
@@ -992,6 +1023,25 @@ input[type='range'] {
     background: none;
     border: 0;
     border-bottom: 2px solid transparent;
+  }
+
+  /* On a phone, the undo and redo buttons are in the line of the tabs. Thus they are there for all three panels. */
+  #bar .hist {
+    display: none;
+  }
+
+  #tabs .hist {
+    width: auto;
+    height: 42px;
+    margin: 0;
+    color: var(--text);
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  #tabs .hist[data-history='undo'] {
+    border-left: 1px solid var(--line);
   }
 
   #tabs #picture-size {
