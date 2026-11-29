@@ -1,9 +1,9 @@
 // The code editor (CodeMirror 6) with syntax colors and error marks for sprig.
 
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, StreamLanguage, bracketMatching, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
-import { Annotation, Compartment, EditorState, RangeSetBuilder, Transaction } from '@codemirror/state'
+import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state'
 import {
   Decoration,
   EditorView,
@@ -22,15 +22,10 @@ import { FUNCTION_NAMES } from '../core/eval'
 import type { Diagnostic } from '../core/lang/ast'
 import { BLOCK_WORDS, KEYWORDS } from '../core/lang/parser'
 import { describeAt } from '../learn/help'
+import { closeSpec, depths, loadSpec, originOf, redo, undo, undoHistory, writeSpec, type Origin, type WriteMode } from './changes'
 import { helpNodes } from './learn'
 
-/** Where a change comes from. The app runs a `panel` change at once and a `user` change after a delay. */
-export type Origin = 'user' | 'panel' | 'load' | 'quiet'
-
-/** How the editor records a change: `history` makes an undo step, `drag` and `quiet` do not. */
-export type WriteMode = 'history' | 'drag' | 'quiet'
-
-const originNote = Annotation.define<Origin>()
+export type { Origin, WriteMode }
 
 const KEYWORD_SET = new Set([...KEYWORDS, ...BLOCK_WORDS, 'in', 'step', 'strength', 'fill', 'stroke', 'width'])
 const BUILTIN_SET = new Set([...FUNCTION_NAMES, 'true', 'false', 'pi', 'golden', 'u', 'v'])
@@ -100,6 +95,12 @@ export interface Editor {
   setDoc(text: string): void
   replace(from: number, to: number, text: string, mode: WriteMode): void
   /** The position of the cursor. */
+  /** Closes the undo step that is open. The next change starts a new step. */
+  closeStep(): void
+  /** Takes back the last change to the code. Returns false if there is no change to take back. */
+  undo(): boolean
+  /** Does again the change that the last undo took back. Returns false if there is none. */
+  redo(): boolean
   getCursor(): number
   /** Selects a range of the text and shows it. */
   select(from: number, to: number): void
@@ -117,6 +118,8 @@ export interface EditorHooks {
   onFocus(): void
   /** The user pushed the keys for the formatter. */
   onFormat(): void
+  /** The number of steps that the user can undo and redo changed. */
+  onHistory(undo: number, redo: number): void
 }
 
 // ---- wrap ----
@@ -185,6 +188,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
     hooks.onFormat()
     return true
   }
+  let steps = { undo: 0, redo: 0 }
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -194,7 +198,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         highlightActiveLine(),
         highlightActiveLineGutter(),
         drawSelection(),
-        history(),
+        undoHistory(),
         bracketMatching(),
         indentUnit.of('  '),
         language,
@@ -207,10 +211,10 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged || u.selectionSet) hooks.onCursor(u.state.selection.main.head)
+          const now = depths(u.state)
+          if (now.undo !== steps.undo || now.redo !== steps.redo) hooks.onHistory((steps = now).undo, now.redo)
           if (!u.docChanged) return
-          let origin: Origin = 'user'
-          for (const tr of u.transactions) origin = tr.annotation(originNote) ?? origin
-          if (origin !== 'quiet') hooks.onChange(origin)
+          hooks.onChange(originOf(u.transactions))
         }),
       ],
     }),
@@ -218,19 +222,11 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
 
   return {
     getDoc: () => view.state.doc.toString(),
-    setDoc(text) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text },
-        annotations: originNote.of('load'),
-        selection: { anchor: 0 },
-        scrollIntoView: true,
-      })
-    },
-    replace(from, to, text, mode) {
-      const annotations: Annotation<unknown>[] = [originNote.of(mode === 'quiet' ? 'quiet' : 'panel')]
-      if (mode !== 'history') annotations.push(Transaction.addToHistory.of(false))
-      view.dispatch({ changes: { from, to, insert: text }, annotations })
-    },
+    setDoc: (text) => view.dispatch(loadSpec(view.state, text)),
+    replace: (from, to, text, mode) => view.dispatch(writeSpec(from, to, text, mode)),
+    closeStep: () => view.dispatch(closeSpec()),
+    undo: () => undo(view),
+    redo: () => redo(view),
     getCursor: () => view.state.selection.main.head,
     select(from, to) {
       view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
