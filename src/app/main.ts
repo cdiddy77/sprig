@@ -20,6 +20,7 @@ import { LessonPanel, fillReference, inline, makeParts, showHint } from './learn
 import { Panel, type Phase } from './panel'
 import { Runner } from './runner'
 import { SeedSheet } from './seeds'
+import { makeSplit } from './split'
 import { decodeLink, download, encodeLink, loadBackup, loadDraft, loadLessonState, loadSettings, saveBackup, saveDraft, saveLessonState, saveSettings } from './storage'
 import { Viewport } from './viewport'
 
@@ -555,6 +556,11 @@ async function main(): Promise<void> {
     editor.setWrap(settings.wrap)
     showWrap(settings.wrap)
   }
+
+  makeSplit($('app'), $('split'), $('code'), settings.split, (split) => {
+    settings.split = split
+    saveSettings(settings)
+  })
 
   $('format').onclick = formatCode
   $('wrap').onclick = toggleWrap

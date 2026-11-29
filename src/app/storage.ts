@@ -12,9 +12,11 @@ export interface Settings {
   writeDelay: number
   /** True if a long line of code wraps. Null is the default: wrap on a narrow screen only. */
   wrap: boolean | null
+  /** The part of the window width that the code gets, from 0 to 1. Null is the default width. */
+  split: number | null
 }
 
-const DEFAULTS: Settings = { runDelay: 120, writeDelay: 0, wrap: null }
+const DEFAULTS: Settings = { runDelay: 120, writeDelay: 0, wrap: null, split: null }
 
 // A browser can refuse storage, for example in a private window. The app must work then too.
 function read(key: string): string | null {
